@@ -6,19 +6,17 @@ from document_agent.importer import import_folder
 
 def main() -> None:
     """Display the Document Agent menu."""
-    print("DEBUG: MAIN STARTED")
+    
     while True:
-        print("\n" + "=" * 35)
+        print("\n" + "-" * 35)
         print(" DOCUMENT AGENT ")
-        print("=" * 35)
+        print("-" * 35)
         print("\n1. Import documents")
         print("2. List documents")
         print("3. Inspect a document")
         print("4. Exit")
 
         choice = input("\nEnter your choice (1-4): ").strip()
-        
-        print(f"DEBUG: You entered {choice!r}")
 
         if choice == "1":
             folder = input("\nEnter the folder path containing documents: ")
