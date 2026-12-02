@@ -1,0 +1,1 @@
+This is a test document to check readable file size in the catalogue.
