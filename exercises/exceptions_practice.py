@@ -119,9 +119,10 @@ for document in documents:
 print("Batch processing completed.")
 
 # Context managers
-file = open("exercises/sample.txt", "r")
-content = file.read()
-file.close()
+with open("exercises/sample.txt", "r", encoding="utf-8") as file:
+    content = file.read()
+
+print(content)
 # if error befor file.close(), file remains open
 # Using a context manager
 
@@ -187,28 +188,26 @@ print("Second value:", next(result))
 
 import csv
 
+
 def read_employees(filename):
 
     with open(filename, "r", newline="") as file:
         reader = csv.DictReader(file)
 
-        for row in reader:
-            yield row
+        yield from reader
 
 for employee in read_employees("exercises/employees.csv"):
     print(employee)
 
 # Step 8: Stopping generator processing early
 
-import csv
 
 def read_employees(filename):
 
     with open(filename, "r", newline="") as file:
         reader = csv.DictReader(file)
 
-        for row in reader:
-            yield row
+        yield from reader
 
 employees = read_employees("exercises/employees.csv")
 

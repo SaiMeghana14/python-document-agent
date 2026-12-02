@@ -19,7 +19,7 @@ class ReadResult:
     page_count: int | None = None
     csv_headers: list[str] | None = None
     csv_rows: list[list[str]] | None = None
-
+    page_texts: list[str] | None = None
 
 def read_text_file(path: Path) -> ReadResult:
     return ReadResult(text=path.read_text(encoding="utf-8-sig"))
@@ -45,15 +45,29 @@ def read_csv_file(path: Path) -> ReadResult:
     preview = "\n".join([", ".join(headers)] + [", ".join(row) for row in preview_rows])
     return ReadResult(text=preview, csv_headers=headers, csv_rows=preview_rows)
 
-
 def read_pdf_file(path: Path) -> ReadResult:
     reader = PdfReader(str(path))
-    page_text = [page.extract_text() or "" for page in reader.pages]
-    text = "\n\n".join(value.strip() for value in page_text if value.strip())
-    if not text.strip():
-        raise NoExtractableTextError("No extractable text; OCR may be needed")
-    return ReadResult(text=text, page_count=len(reader.pages))
+    page_texts = [
+        page.extract_text() or ""
+        for page in reader.pages
+    ]
 
+    text = "\n\n".join(
+        value.strip()
+        for value in page_texts
+        if value.strip()
+    )
+
+    if not text.strip():
+        raise NoExtractableTextError(
+            "No extractable text; OCR may be needed"
+        )
+
+    return ReadResult(
+        text=text,
+        page_count=len(reader.pages),
+        page_texts=page_texts,
+    )
 
 def read_document(path: Path) -> ReadResult:
     extension = path.suffix.lower()

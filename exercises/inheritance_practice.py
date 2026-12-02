@@ -205,7 +205,7 @@ pdf = PDFDocument()
 
 print(isinstance(pdf, PDFDocument))
 print(isinstance(pdf, Document))
-print(isinstance(pdf, str))"""
+print(isinstance(pdf, str))
 
 # issubclass()
 class Document:

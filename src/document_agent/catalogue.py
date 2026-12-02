@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from document_agent.models import Document, document_to_dict
+from document_agent.models import Document, document_to_dict, format_file_size
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CATALOGUE_PATH = PROJECT_ROOT / "data" / "catalogue.json"
@@ -54,3 +54,13 @@ def save_records(records: list[dict], path: Path | None = None) -> None:
         if temporary_name and os.path.exists(temporary_name):
             os.unlink(temporary_name)
         raise CatalogueError(f"Could not save catalogue '{catalogue_path}': {error}") from error
+
+def update_readable_sizes(path: Path | None = None) -> None:
+    """Update readable file sizes for all existing catalogue records."""
+    catalogue_path = path or CATALOGUE_PATH
+    records = load_catalogue(catalogue_path)
+
+    for record in records:
+        record["size_readable"] = format_file_size(record["size_bytes"])
+
+    save_records(records, catalogue_path)

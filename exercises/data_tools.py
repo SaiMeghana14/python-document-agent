@@ -187,7 +187,7 @@ def main() -> None:
     show_missing_values(cleaned)
 
     # 4. Fill missing values in a separate copy.
-    filled_data = fill_missing_values(cleaned)
+    fill_missing_values(cleaned)
 
     # 5. Reload the saved CSV and check employee IDs.
     reloaded = pd.read_csv(

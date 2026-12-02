@@ -19,9 +19,13 @@ def show_documents(records: list[dict]) -> None:
     print(f"{'ID':<36} {'NAME':<28} {'TYPE':<8} {'SIZE':>10}  STATUS")
     print("-" * 100)
     for record in records:
+        size_display = record.get("size_readable") or f"{record['size_bytes']} B"
         print(
-            f"{record['id']:<36} {record['original_name'][:27]:<28} "
-            f"{record['file_type']:<8} {record['size_bytes']:>10}  {record['status']}"
+            f"{record['id']:<36} "
+            f"{record['original_name'][:27]:<28} "
+            f"{record['file_type']:<8} "
+            f"{size_display:>10}  "
+            f"{record['status']}"
         )
 
 def inspect_document(document_id: str, records: list[dict]) -> None:
@@ -46,15 +50,31 @@ def inspect_document(document_id: str, records: list[dict]) -> None:
 
     print("\nContent preview")
     print("-" * 40)
+
     try:
         result = read_document(stored_path)
-        if result.csv_headers:
-            print("CSV headers:", ", ".join(result.csv_headers))
-            print("CSV rows:")
-        print(result.text[:1000] or "(No preview text)")
-        if len(result.text) > 1000:
-            print("\nPreview truncated.")
-    except (OSError, ValueError, NoExtractableTextError, UnsupportedFileError) as error:
+
+        if result.page_texts is not None:
+            for page_number, page_text in enumerate(
+                result.page_texts, start=1
+            ):
+                print(f"\nPage {page_number}:")
+                print(page_text[:1000] or "(No text on this page)")
+
+                if len(page_text) > 1000:
+                    print("Page preview truncated.")
+
+        else:
+            if result.csv_headers:
+                print("CSV headers:", ", ".join(result.csv_headers))
+                print("CSV rows:")
+
+            print(result.text[:1000] or "(No preview text)")
+
+            if len(result.text) > 1000:
+                print("\nPreview truncated.")
+                
+    except (OSError,ValueError,NoExtractableTextError,UnsupportedFileError,) as error:
         print(f"Could not preview this document: {error}")
 
 def build_parser() -> argparse.ArgumentParser:

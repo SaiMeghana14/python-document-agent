@@ -107,7 +107,6 @@ print("Total supported formats:", len(supported_formats))
 document_names = {
     "report.pdf",
     "notes.txt",
-    "report.pdf",
     "invoice.csv"
 }
 
@@ -230,6 +229,7 @@ def process_document():
 
 process_document()
 
+filename = "sample_document.pdf"
 print("Application Name:", application_name)
 print(filename)
 
