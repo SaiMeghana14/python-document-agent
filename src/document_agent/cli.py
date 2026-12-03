@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from document_agent.catalogue import CATALOGUE_PATH, load_catalogue
+from document_agent.db_catalogue import load_documents
 from document_agent.importer import import_folder
 from document_agent.readers import (
     NoExtractableTextError,
@@ -10,6 +10,24 @@ from document_agent.readers import (
 )
 from document_agent.storage import STORAGE_DIR
 
+def get_database_records() -> list[dict]:
+    documents = load_documents()
+
+    return [
+        {
+            "id": document.id,
+            "original_name": document.original_name,
+            "file_type": document.file_type,
+            "sha256": document.sha256,
+            "size_bytes": document.size_bytes,
+            "size_readable": document.size_readable,
+            "stored_path": document.stored_path,
+            "status": document.status,
+            "imported_at": document.imported_at,
+            "page_count": document.page_count,
+        }
+        for document in documents
+    ]
 
 def show_documents(records: list[dict]) -> None:
     if not records:
@@ -99,9 +117,9 @@ def main() -> None:
         if args.command == "import":
             import_folder(args.folder)
         elif args.command == "list":
-            show_documents(load_catalogue(CATALOGUE_PATH))
+            show_documents(get_database_records())
         elif args.command == "inspect":
-            inspect_document(args.document_id, load_catalogue(CATALOGUE_PATH))
+            inspect_document(args.document_id, get_database_records())
     except (FileNotFoundError, NotADirectoryError, ValueError) as error:
         parser.error(str(error))
 

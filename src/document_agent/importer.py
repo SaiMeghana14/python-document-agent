@@ -1,12 +1,11 @@
 from pathlib import Path
-
 from document_agent.catalogue import CATALOGUE_PATH, load_catalogue, save_document
+from document_agent.db_catalogue import load_documents, save_document_to_db
 from document_agent.models import create_document
 from document_agent.readers import NoExtractableTextError, read_document
 from document_agent.storage import STORAGE_DIR, calculate_hash, copy_to_storage
 
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf"}
-
 
 def import_folder(
     folder: str | Path,
@@ -22,8 +21,14 @@ def import_folder(
 
     active_catalogue = catalogue_path or CATALOGUE_PATH
     active_storage = storage_dir or STORAGE_DIR
-    records = load_catalogue(active_catalogue)
-    known_hashes = {record.get("sha256") for record in records}
+    use_database = catalogue_path is None
+
+    if use_database:
+        records = load_documents()
+        known_hashes = {record.sha256 for record in records}
+    else:
+        records = load_catalogue(active_catalogue)
+        known_hashes = {record.get("sha256") for record in records}
     counts = {"imported": 0, "duplicates": 0, "unsupported": 0, "failed": 0}
 
     for candidate in sorted(input_folder.rglob("*")):
@@ -44,7 +49,11 @@ def import_folder(
             continue
 
         if candidate.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            message = "Image format not supported" if candidate.suffix.lower() in {".png", ".jpg", ".jpeg"} else "Unsupported file"
+            message = (
+                "Image format not supported"
+                if candidate.suffix.lower() in {".png", ".jpg", ".jpeg"}
+                else "Unsupported file"
+            )
             print(f"{message}: {candidate.name}")
             counts["unsupported"] += 1
             continue
@@ -66,7 +75,17 @@ def import_folder(
                 stored_path=str(stored_path),
                 page_count=read_result.page_count,
             )
-            save_document(document, active_catalogue)
+            try:
+                if use_database:
+                    save_document_to_db(document)
+                else:
+                    save_document(document, active_catalogue)
+            except Exception:
+                try:
+                    stored_path.unlink(missing_ok=True)
+                except OSError as cleanup_error:
+                    print(f"Could not remove stored file: {cleanup_error}")
+                raise
             known_hashes.add(file_hash)
             counts["imported"] += 1
             print(f"Imported: {candidate.name}")

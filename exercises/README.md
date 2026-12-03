@@ -2,7 +2,9 @@
 
 This folder contains individual Python programs created while completing the Python Foundations and Document Tools assignment.
 
-Each program focuses on specific Python concepts and practical exercises. Run all commands from the project root folder:
+Each program focuses on specific Python concepts, database operations, and practical exercises.
+
+Run all commands from the project root folder:
 
 ```powershell
 uv run python exercises/FILE_NAME.py
@@ -10,7 +12,7 @@ uv run python exercises/FILE_NAME.py
 
 Replace `FILE_NAME.py` with the exercise file you want to run.
 
-## 1. Exercise list
+## 1. Exercise List
 
 | Exercise file | Concepts covered | Command |
 |---|---|---|
@@ -28,10 +30,14 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 | `debugger_practice.py` | Debugging, breakpoints and inspecting variables | `uv run python exercises/debugger_practice.py` |
 | `exceptions_practice.py` | try, except, else, finally, raising exceptions and handling errors | `uv run python exercises/exceptions_practice.py` |
 | `decorator_practice.py` | Function decorators, wrappers, timing decorators and type hints | `uv run python exercises/decorator_practice.py` |
+| `postgres_connection.py` | PostgreSQL connection using Psycopg, cursors and SQL queries | `uv run python exercises/postgres_connection.py` |
+| `sqlalchemy_connection.py` | Connecting to a database using SQLAlchemy | `uv run python exercises/sqlalchemy_connection.py` |
+| `sqlalchemy_model.py` | SQLAlchemy models, columns and table structure | `uv run python exercises/sqlalchemy_model.py` |
+| `alembic_models.py` | Database models used for Alembic migration practice | `uv run python exercises/alembic_models.py` |
 
-## 2. Important concepts learned
+## 2. Important Concepts Learned
 
-### Python fundamentals
+### Python Fundamentals
 
 - Functions divide a program into smaller reusable parts.
 - Parameters allow functions to receive information, while return values send results back.
@@ -45,7 +51,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - Mutable objects can be changed after creation.
 - A shallow copy shares nested objects, while a deep copy creates independent nested copies.
 
-### Classes and object-oriented programming
+### Classes and Object-Oriented Programming
 
 - Classes act as blueprints for creating objects.
 - Objects are instances of classes.
@@ -57,7 +63,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - Dataclasses make it easier to create classes mainly used for storing data.
 - Type hints help communicate the expected types of function parameters and return values.
 
-### Modules and imports
+### Modules and Imports
 
 - Modules allow code to be organised across multiple Python files.
 - Imports make functions and classes available in other modules.
@@ -66,7 +72,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - Naming a file after a standard-library module can cause module-shadowing problems.
 - Separating application responsibilities into modules makes code easier to maintain.
 
-### Functions and decorators
+### Functions and Decorators
 
 - Functions can accept default arguments.
 - Functions can return values and other functions.
@@ -75,7 +81,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - A timing decorator can measure how long a function takes to execute.
 - Type hints improve code readability but do not automatically enforce types at runtime.
 
-### Exception handling
+### Exception Handling
 
 - `try` contains code that might raise an exception.
 - `except` handles errors.
@@ -85,7 +91,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - Exception chaining with `raise ... from` preserves the original cause of an error.
 - Handling errors for individual files allows batch processing to continue when one file fails.
 
-### File handling and generators
+### File Handling and Generators
 
 - `pathlib` provides convenient ways to work with file paths.
 - JSON can store structured information.
@@ -95,7 +101,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - Generators produce values one at a time instead of creating an entire collection at once.
 - The `yield` keyword pauses a function and returns a value while preserving its execution state.
 
-### Data processing
+### Data Processing
 
 - pandas is useful for cleaning and analysing tabular data.
 - Missing values need to be handled carefully.
@@ -105,7 +111,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - NumPy arrays have shapes and data types.
 - Broadcasting allows compatible NumPy arrays to work together without manually repeating values.
 
-### Logging and debugging
+### Logging and Debugging
 
 - Logging records application events at different levels.
 - INFO messages describe normal application activity.
@@ -114,7 +120,125 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - A debugger allows a program to be paused and inspected.
 - Variables can be inspected while stepping through code to understand where a problem occurs.
 
-## 3. What to observe when running exercises
+## 3. PostgreSQL and Database Concepts
+
+### PostgreSQL Basics
+
+- PostgreSQL is a relational database management system.
+- A database contains tables.
+- Tables contain rows and columns.
+- Data types define the kind of values a column can store.
+- Primary keys uniquely identify rows.
+- Foreign keys establish relationships between tables.
+- Constraints help maintain valid and consistent data.
+- `NULL` represents a missing or unknown value.
+
+### SQL Operations
+
+The following SQL operations were practised:
+
+- `CREATE` – create databases and tables.
+- `INSERT` – add new records.
+- `SELECT` – retrieve records.
+- `WHERE` – filter records.
+- `UPDATE` – modify existing records.
+- `DELETE` – remove records.
+- `JOIN` – combine related tables.
+- `GROUP BY` – group records for calculations.
+- Aggregate functions such as `COUNT`, `SUM` and `AVG`.
+
+### Psycopg
+
+- Psycopg connects Python applications to PostgreSQL.
+- A connection establishes communication with the database.
+- A cursor executes SQL statements.
+- `execute()` runs SQL queries.
+- `fetchone()` retrieves one row.
+- `fetchall()` retrieves all returned rows.
+- Parameterised queries safely pass values into SQL statements.
+- Connections and cursors should be closed after use.
+
+Example of a parameterised query:
+
+```python
+cursor.execute(
+    "SELECT * FROM documents WHERE filename = %s",
+    ("company_policy.txt",)
+)
+```
+
+### Transactions
+
+- A transaction groups database operations into one unit of work.
+- `commit()` saves changes permanently.
+- `rollback()` cancels uncommitted changes.
+- Related database operations can be placed in one transaction.
+- If an operation fails, rollback helps prevent partial updates.
+- Psycopg connection context managers can commit on successful completion and roll back when an exception occurs.
+
+## 4. SQLAlchemy and Alembic
+
+### SQLAlchemy
+
+- SQLAlchemy is a Python library used to work with relational databases.
+- An engine manages database connectivity.
+- A database URL contains the connection information.
+- ORM stands for Object Relational Mapper.
+- ORM models represent database tables using Python classes.
+- Columns define the fields in a table.
+- Data types define the kind of values stored in columns.
+- A primary key uniquely identifies a record.
+- A session is used to interact with database records and manage changes.
+
+### Alembic
+
+- Alembic is a database migration tool commonly used with SQLAlchemy.
+- Migrations track changes to database structure.
+- A migration revision records a database schema change.
+- `upgrade` applies migrations.
+- `downgrade` reverses a migration.
+- `current` displays the current database revision.
+- `history` displays the migration history.
+- Autogenerate can compare SQLAlchemy model metadata with the database schema to help create migration scripts.
+- Generated migration scripts should be reviewed before applying them.
+
+### Important Alembic Commands
+
+Run these commands from the project root:
+
+Check the current migration revision:
+
+```powershell
+uv run alembic current
+```
+
+View migration history:
+
+```powershell
+uv run alembic history
+```
+
+Create a migration automatically from model changes:
+
+```powershell
+uv run alembic revision --autogenerate -m "describe schema change"
+```
+
+Apply migrations:
+
+```powershell
+uv run alembic upgrade head
+```
+
+Roll back one migration:
+
+```powershell
+uv run alembic downgrade -1
+```
+
+The migration configuration is stored in `alembic.ini`, while migration environment settings and revision scripts are maintained in the `migrations/` folder.
+
+## 5. What to Observe When Running Exercises
 
 | Exercise | What to observe |
 |---|---|
@@ -126,8 +250,12 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 | `lookup_benchmark.py` | Compare list, set and dictionary lookup times for different collection sizes. The exact timings depend on the computer. |
 | `logging_demo.py` | Observe INFO and WARNING messages and the traceback displayed by the error example. |
 | `debugger_practice.py` | Use the debugger to inspect variables and identify the incorrect calculation. |
+| `postgres_connection.py` | Observe how Python connects to PostgreSQL and executes SQL statements using a cursor. |
+| `sqlalchemy_connection.py` | Observe how SQLAlchemy establishes a database connection. |
+| `sqlalchemy_model.py` | Observe how Python classes and columns represent database tables. |
+| `alembic_models.py` | Observe the model definitions used for migration practice. |
 
-## 4. Running the data exercise
+## 6. Running the Data Exercise
 
 ```powershell
 uv run python exercises/data_tools.py
@@ -147,7 +275,7 @@ The exercise also demonstrates:
 - Joining related tables.
 - Working with NumPy arrays and broadcasting.
 
-## 5. Running the logging exercise
+## 7. Running the Logging Exercise
 
 ```powershell
 uv run python exercises/logging_demo.py
@@ -161,7 +289,7 @@ The logging test can be run separately:
 uv run python -m pytest tests/test_logging.py -v
 ```
 
-## 6. Running the debugger exercise
+## 8. Running the Debugger Exercise
 
 ```powershell
 uv run python exercises/debugger_practice.py
@@ -171,7 +299,37 @@ The exercise contains an intentional calculation mistake. During the debugging p
 
 The breakpoint was removed after the debugging exercise so that Ruff would not report a leftover debugging statement.
 
-## 7. Recording exercise observations
+## 9. Running the PostgreSQL and SQLAlchemy Exercises
+
+Make sure the PostgreSQL server is running and the database connection settings are configured correctly.
+
+Run the Psycopg exercise:
+
+```powershell
+uv run python exercises/postgres_connection.py
+```
+
+Run the SQLAlchemy connection exercise:
+
+```powershell
+uv run python exercises/sqlalchemy_connection.py
+```
+
+Run the SQLAlchemy model exercise:
+
+```powershell
+uv run python exercises/sqlalchemy_model.py
+```
+
+Run the Alembic model exercise:
+
+```powershell
+uv run python exercises/alembic_models.py
+```
+
+Keep database credentials in environment variables or a local `.env` file. Do not commit passwords or other secrets to Git.
+
+## 10. Recording Exercise Observations
 
 After running each exercise, record:
 
@@ -182,12 +340,12 @@ After running each exercise, record:
 
 Use your actual output and experience. Benchmark timings may differ between computers, so do not copy timings as fixed expected results.
 
-## 8. Running the project tests
+## 11. Running the Project Tests
 
 Run the complete test suite from the project root:
 
 ```powershell
-uv run pytest -v
+uv run python -m pytest -v
 ```
 
 Run Ruff to check code quality:
