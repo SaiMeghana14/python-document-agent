@@ -1,4 +1,5 @@
 import getpass
+
 import psycopg
 
 password = getpass.getpass("Enter PostgreSQL password: ")
@@ -9,22 +10,20 @@ try:
         user="postgres",
         password=password,
         port=5432,
-    ) as connection:
-
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
+    ) as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
                 UPDATE documents
                 SET status = %s
                 WHERE filename = %s
                 """,
-                ("rollback_test", "company_policy.txt"),
-            )
+            ("rollback_test", "company_policy.txt"),
+        )
 
-            print("Update executed!")
+        print("Update executed!")
 
-            # Deliberately invalid SQL
-            cursor.execute("SELECT * FROM invalid_table")
+        # Deliberately invalid SQL
+        cursor.execute("SELECT * FROM invalid_table")
 
     print("Transaction committed!")
 

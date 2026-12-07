@@ -4,6 +4,7 @@ from document_agent.catalogue import CATALOGUE_PATH, CatalogueError, load_catalo
 from document_agent.cli import inspect_document, show_documents
 from document_agent.importer import import_folder
 
+
 def main() -> None:
     """Display the Document Agent menu."""
     

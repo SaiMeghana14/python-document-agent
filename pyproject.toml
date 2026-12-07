@@ -12,6 +12,9 @@ dependencies = [
     "sqlalchemy>=2.1.9",
     "alembic>=1.20.1",
     "python-dotenv>=1.2.4",
+    "fastapi>=0.165.1",
+    "uvicorn[standard]>=0.55.0",
+    "python-multipart>=0.0.34",
 ]
 
 [project.scripts]
@@ -19,6 +22,7 @@ docagent = "document_agent.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy>=1.11.0",
     "pillow>=13.0.0",
     "pytest>=8.0.0",
@@ -37,6 +41,9 @@ pythonpath = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+
+[tool.ruff.lint.per-file-ignores]
+"src/document_agent/api.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.13"

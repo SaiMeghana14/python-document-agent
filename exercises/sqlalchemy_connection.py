@@ -1,4 +1,5 @@
 import getpass
+
 from sqlalchemy import URL, create_engine, text
 
 password = getpass.getpass("Enter PostgreSQL password: ")

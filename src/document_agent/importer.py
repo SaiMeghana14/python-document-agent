@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from document_agent.catalogue import CATALOGUE_PATH, load_catalogue, save_document
 from document_agent.db_catalogue import load_documents, save_document_to_db
 from document_agent.models import create_document

@@ -1,6 +1,8 @@
 import getpass
+
 from sqlalchemy import URL, String, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
 
 class Base(DeclarativeBase):
     pass

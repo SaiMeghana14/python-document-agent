@@ -1,9 +1,10 @@
 import os
 from datetime import datetime
-from pathlib import Path
+
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
+
 from document_agent.catalogue import load_catalogue
 from document_agent.db_models import DocumentRecord
 
