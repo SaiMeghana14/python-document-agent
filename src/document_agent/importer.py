@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
 from document_agent.catalogue import CATALOGUE_PATH, load_catalogue, save_document
 from document_agent.db_catalogue import load_documents, save_document_to_db
 from document_agent.models import create_document
@@ -12,6 +14,7 @@ def import_folder(
     folder: str | Path,
     catalogue_path: Path | None = None,
     storage_dir: Path | None = None,
+    db_session: Session | None = None,
 ) -> dict[str, int]:
     """Import supported files from a folder. One bad file does not stop the batch."""
     input_folder = Path(folder).resolve()
@@ -25,7 +28,7 @@ def import_folder(
     use_database = catalogue_path is None
 
     if use_database:
-        records = load_documents()
+        records = load_documents(session=db_session)
         known_hashes = {record.sha256 for record in records}
     else:
         records = load_catalogue(active_catalogue)
@@ -78,7 +81,7 @@ def import_folder(
             )
             try:
                 if use_database:
-                    save_document_to_db(document)
+                    save_document_to_db(document, session=db_session)
                 else:
                     save_document(document, active_catalogue)
             except Exception:

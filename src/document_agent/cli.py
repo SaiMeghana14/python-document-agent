@@ -10,6 +10,7 @@ from document_agent.readers import (
 )
 from document_agent.storage import STORAGE_DIR
 
+
 def get_database_records() -> list[dict]:
     documents = load_documents()
 

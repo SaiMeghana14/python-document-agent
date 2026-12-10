@@ -18,38 +18,55 @@ def get_engine():
 
     return create_engine(database_url)
 
-def load_documents() -> list[DocumentRecord]:
+def load_documents(session: Session | None = None) -> list[DocumentRecord]:
+    if session is not None:
+        return list(
+            session.scalars(
+                select(DocumentRecord).order_by(DocumentRecord.imported_at)
+            ).all()
+        )
+
     engine = get_engine()
-
-    with Session(engine) as session:
-        documents = session.scalars(
-            select(DocumentRecord).order_by(DocumentRecord.imported_at)
-        ).all()
-
-        result = list(documents)
-
-    engine.dispose()
-    return result
-
-def save_document_to_db(document: Document) -> None:
-    engine = get_engine()
-
     try:
-        with Session(engine) as session:
-            record = DocumentRecord(
-                id=document.id,
-                original_name=document.original_name,
-                file_type=document.file_type,
-                sha256=document.sha256,
-                size_bytes=document.size_bytes,
-                size_readable=document.size_readable,
-                stored_path=document.stored_path,
-                status=document.status,
-                imported_at=datetime.fromisoformat(document.imported_at),
-                page_count=document.page_count,
+        with Session(engine) as db_session:
+            return list(
+                db_session.scalars(
+                    select(DocumentRecord).order_by(DocumentRecord.imported_at)
+                ).all()
             )
+    finally:
+        engine.dispose()
 
+def save_document_to_db(
+    document: Document,
+    session: Session | None = None,
+) -> None:
+    record = DocumentRecord(
+        id=document.id,
+        original_name=document.original_name,
+        file_type=document.file_type,
+        sha256=document.sha256,
+        size_bytes=document.size_bytes,
+        size_readable=document.size_readable,
+        stored_path=document.stored_path,
+        status=document.status,
+        imported_at=datetime.fromisoformat(document.imported_at),
+        page_count=document.page_count,
+    )
+
+    if session is not None:
+        try:
             session.add(record)
             session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        return
+
+    engine = get_engine()
+    try:
+        with Session(engine) as db_session:
+            db_session.add(record)
+            db_session.commit()
     finally:
         engine.dispose()
