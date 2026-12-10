@@ -13,13 +13,11 @@ def test_upload_document(api_client):
     assert response.status_code == 200
     assert response.json()["message"] == "File uploaded successfully"
 
-
 def test_unknown_document_id(api_client):
     response = api_client.get("/documents/unknown-id")
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Document not found"
-
 
 def test_duplicate_upload(api_client):
     file_content = b"This is a duplicate upload test."
