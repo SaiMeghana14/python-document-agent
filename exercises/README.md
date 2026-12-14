@@ -2,9 +2,11 @@
 
 This folder contains individual Python programs created while completing the Python Foundations and Document Tools assignment.
 
-Each program focuses on specific Python concepts, database operations, and practical exercises.
+Each program focuses on specific Python concepts, database operations, and practical exercises. These exercises helped build the foundation for developing the Python Document Agent application.
 
-Run all commands from the project root folder:
+## 1. Running the Exercises
+
+Run all commands from the project root folder.
 
 ```powershell
 uv run python exercises/FILE_NAME.py
@@ -12,7 +14,7 @@ uv run python exercises/FILE_NAME.py
 
 Replace `FILE_NAME.py` with the exercise file you want to run.
 
-## 1. Exercise List
+## 2. Exercise List
 
 | Exercise file | Concepts covered | Command |
 |---|---|---|
@@ -35,7 +37,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 | `sqlalchemy_model.py` | SQLAlchemy models, columns and table structure | `uv run python exercises/sqlalchemy_model.py` |
 | `alembic_models.py` | Database models used for Alembic migration practice | `uv run python exercises/alembic_models.py` |
 
-## 2. Important Concepts Learned
+## 3. Important Python Concepts Learned
 
 ### Python Fundamentals
 
@@ -120,7 +122,7 @@ Replace `FILE_NAME.py` with the exercise file you want to run.
 - A debugger allows a program to be paused and inspected.
 - Variables can be inspected while stepping through code to understand where a problem occurs.
 
-## 3. PostgreSQL and Database Concepts
+## 4. PostgreSQL and Database Concepts
 
 ### PostgreSQL Basics
 
@@ -176,7 +178,7 @@ cursor.execute(
 - If an operation fails, rollback helps prevent partial updates.
 - Psycopg connection context managers can commit on successful completion and roll back when an exception occurs.
 
-## 4. SQLAlchemy and Alembic
+## 5. SQLAlchemy and Alembic
 
 ### SQLAlchemy
 
@@ -204,7 +206,7 @@ cursor.execute(
 
 ### Important Alembic Commands
 
-Run these commands from the project root:
+Run these commands from the project root.
 
 Check the current migration revision:
 
@@ -236,9 +238,16 @@ Roll back one migration:
 uv run alembic downgrade -1
 ```
 
-The migration configuration is stored in `alembic.ini`, while migration environment settings and revision scripts are maintained in the `migrations/` folder.
+**Migration configuration:**
 
-## 5. What to Observe When Running Exercises
+The project maintains separate migration configurations:
+
+- `alembic.ini` and `migrations/` are used for the standalone Alembic practice exercises.
+- `document_alembic.ini` and `document_migrations/` are used for the Python Document Agent application's database migrations.
+
+Keeping them separate prevents the exercise migrations from interfering with the application database schema.
+
+## 6. What to Observe When Running Exercises
 
 | Exercise | What to observe |
 |---|---|
@@ -254,8 +263,9 @@ The migration configuration is stored in `alembic.ini`, while migration environm
 | `sqlalchemy_connection.py` | Observe how SQLAlchemy establishes a database connection. |
 | `sqlalchemy_model.py` | Observe how Python classes and columns represent database tables. |
 | `alembic_models.py` | Observe the model definitions used for migration practice. |
+| `create_pdf_samples.py` | Observe how sample PDF files are generated for document import and testing. |
 
-## 6. Running the Data Exercise
+## 7. Running the Data Exercise
 
 ```powershell
 uv run python exercises/data_tools.py
@@ -275,7 +285,7 @@ The exercise also demonstrates:
 - Joining related tables.
 - Working with NumPy arrays and broadcasting.
 
-## 7. Running the Logging Exercise
+## 8. Running the Logging Exercise
 
 ```powershell
 uv run python exercises/logging_demo.py
@@ -289,7 +299,7 @@ The logging test can be run separately:
 uv run python -m pytest tests/test_logging.py -v
 ```
 
-## 8. Running the Debugger Exercise
+## 9. Running the Debugger Exercise
 
 ```powershell
 uv run python exercises/debugger_practice.py
@@ -299,7 +309,7 @@ The exercise contains an intentional calculation mistake. During the debugging p
 
 The breakpoint was removed after the debugging exercise so that Ruff would not report a leftover debugging statement.
 
-## 9. Running the PostgreSQL and SQLAlchemy Exercises
+## 10. Running the PostgreSQL and SQLAlchemy Exercises
 
 Make sure the PostgreSQL server is running and the database connection settings are configured correctly.
 
@@ -329,7 +339,48 @@ uv run python exercises/alembic_models.py
 
 Keep database credentials in environment variables or a local `.env` file. Do not commit passwords or other secrets to Git.
 
-## 10. Recording Exercise Observations
+## 11. Python Document Agent Application
+
+The exercises provide the foundation for the Python Document Agent application developed as part of the assignment.
+
+The application brings together several of the concepts practised above:
+
+- Python modules and functions for organising application logic.
+- Classes and dataclasses for representing document information.
+- File handling and pathlib for managing imported documents.
+- Exception handling for managing invalid files and import failures.
+- SHA256 hashing for identifying duplicate documents.
+- PostgreSQL for storing document metadata.
+- Psycopg and SQLAlchemy for database connectivity and ORM operations.
+- Alembic for managing database schema migrations.
+- FastAPI for exposing document operations through REST API endpoints.
+- Pydantic models for validating and structuring API responses.
+- Pytest for testing application functionality.
+
+The application provides document import, listing, inspection, database storage and API access.
+
+### Running the FastAPI application
+
+Run the following command from the project root:
+
+```powershell
+uv run uvicorn document_agent.api:app --reload
+```
+
+Open the Swagger documentation in a browser:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+The API supports:
+
+- `GET /` – check the API.
+- `GET /documents` – retrieve imported documents.
+- `GET /documents/{document_id}` – retrieve an individual document.
+- `POST /documents` – upload a document.
+
+## 12. Recording Exercise Observations
 
 After running each exercise, record:
 
@@ -340,7 +391,7 @@ After running each exercise, record:
 
 Use your actual output and experience. Benchmark timings may differ between computers, so do not copy timings as fixed expected results.
 
-## 11. Running the Project Tests
+## 13. Running the Project Tests
 
 Run the complete test suite from the project root:
 
@@ -355,3 +406,22 @@ uv run ruff check .
 ```
 
 These checks help identify failing tests and common code-quality issues before committing changes to the repository.
+
+## 14. Important Development Practices
+
+- Use a virtual environment to manage project dependencies.
+- Use `uv` to run Python scripts and project tools.
+- Keep database credentials in `.env`.
+- Add `.env` to `.gitignore`.
+- Maintain `.env.example` with placeholder values.
+- Use parameterised SQL queries instead of directly inserting user input into SQL statements.
+- Use transactions when multiple database operations depend on one another.
+- Use migrations to manage database schema changes.
+- Write tests for important functionality.
+- Run Ruff before committing code.
+- Keep commits focused on related changes.
+- Update documentation whenever application functionality changes.
+
+---
+
+**End of Python Exercises Guide**

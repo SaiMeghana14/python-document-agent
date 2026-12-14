@@ -96,7 +96,6 @@ python-document-agent/
 └── uv.lock
 ```
 
-*Note: This structure is representative. Check the actual repository before finalizing the file list.*
 
 ---
 
