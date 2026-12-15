@@ -1,6 +1,7 @@
 import getpass
 
 from sqlalchemy import URL, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
 password = getpass.getpass("Enter PostgreSQL password: ")
 database_url = URL.create(
@@ -28,7 +29,7 @@ try:
         for record in records:
             print(record)
 
-except Exception as error:
+except SQLAlchemyError as error:
     print("Database connection failed:", error)
 
 finally:

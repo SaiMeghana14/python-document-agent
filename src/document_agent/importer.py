@@ -15,6 +15,7 @@ def import_folder(
     catalogue_path: Path | None = None,
     storage_dir: Path | None = None,
     db_session: Session | None = None,
+    user_id: str | None = None,
 ) -> dict[str, int]:
     """Import supported files from a folder. One bad file does not stop the batch."""
     input_folder = Path(folder).resolve()
@@ -81,7 +82,11 @@ def import_folder(
             )
             try:
                 if use_database:
-                    save_document_to_db(document, session=db_session)
+                    save_document_to_db(
+                        document,
+                        session=db_session,
+                        user_id=user_id,
+                    )
                 else:
                     save_document(document, active_catalogue)
             except Exception:

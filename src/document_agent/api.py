@@ -1,20 +1,32 @@
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
+import jwt
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt.exceptions import InvalidTokenError
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from document_agent.db_catalogue import get_engine
-from document_agent.db_models import DocumentRecord
+from document_agent.db_models import DocumentRecord, UserRecord
 from document_agent.importer import SUPPORTED_EXTENSIONS, import_folder
 from document_agent.readers import read_document
-from document_agent.storage import STORAGE_DIR
+from document_agent.security import (
+    ALGORITHM,
+    SECRET_KEY,
+    create_access_token,
+    hash_password,
+    verify_password,
+)
+from document_agent.storage import STORAGE_DIR, calculate_hash
 
 app = FastAPI(title="Document Agent API")
 engine = get_engine()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 class DocumentResponse(BaseModel):
     id: str
@@ -33,11 +45,65 @@ class DocumentDetailResponse(DocumentResponse):
 
 class UploadResponse(BaseModel):
     message: str
+    id: str
     filename: str
+
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    message: str
 
 def get_session():
     with Session(engine) as session:
         yield session
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: Session = Depends(get_session),
+):
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required",
+        )
+
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+        )
+        user_id = payload.get("sub")
+
+        if user_id is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid authentication token",
+            )
+
+    except InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token",
+        ) from None
+
+    current_user = session.get(UserRecord, user_id)
+
+    if current_user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="User not found",
+        )
+
+    return current_user
 
 @app.get("/")
 def home():
@@ -48,9 +114,12 @@ def list_documents(
     file_type: str | None = None,
     limit: int = Query(default=100, ge=1, le=500),
     session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
 ):
-    statement = select(DocumentRecord).order_by(
-        DocumentRecord.imported_at
+    statement = (
+        select(DocumentRecord)
+        .where(DocumentRecord.user_id == current_user.id)
+        .order_by(DocumentRecord.imported_at)
     )
 
     if file_type:
@@ -70,8 +139,14 @@ def list_documents(
 def get_document(
     document_id: str,
     session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
 ):
-    document = session.get(DocumentRecord, document_id)
+    document = session.scalar(
+        select(DocumentRecord).where(
+            DocumentRecord.id == document_id,
+            DocumentRecord.user_id == current_user.id,
+        )
+    )
 
     if document is None:
         raise HTTPException(
@@ -102,15 +177,62 @@ def get_document(
         "preview": result.text[:1000],
     }
 
+
+@app.delete("/documents/{document_id}")
+def delete_document(
+    document_id: str,
+    session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
+):
+    document = session.scalar(
+        select(DocumentRecord).where(
+            DocumentRecord.id == document_id,
+            DocumentRecord.user_id == current_user.id,
+        )
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found",
+        )
+
+    stored_path = Path(document.stored_path).resolve()
+    storage_root = STORAGE_DIR.resolve()
+
+    if not stored_path.is_relative_to(storage_root):
+        raise HTTPException(
+            status_code=404,
+            detail="Stored document file not found",
+        )
+
+    try:
+        session.delete(document)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+    stored_path.unlink(missing_ok=True)
+
+    return {
+        "message": "Document deleted successfully",
+        "id": document_id,
+    }
+
 @app.post("/documents", response_model=UploadResponse)
 def upload_document(
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
 ):
     filename = (file.filename or "").replace("\\", "/").split("/")[-1]
 
     if not filename:
-        raise HTTPException(status_code=400, detail="Invalid filename")
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid filename",
+        )
 
     extension = Path(filename).suffix.lower()
 
@@ -124,7 +246,13 @@ def upload_document(
         file_path = Path(temp_folder) / filename
         file_path.write_bytes(file.file.read())
 
-        result = import_folder(temp_folder, db_session=session)
+        file_hash = calculate_hash(file_path)
+
+        result = import_folder(
+            temp_folder,
+            db_session=session,
+            user_id=current_user.id,
+        )
 
     if result["duplicates"]:
         raise HTTPException(
@@ -139,8 +267,22 @@ def upload_document(
         )
 
     if result["imported"]:
+        document = session.scalar(
+            select(DocumentRecord).where(
+                DocumentRecord.sha256 == file_hash,
+                DocumentRecord.user_id == current_user.id,
+            )
+        )
+
+        if document is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Document was imported but could not be retrieved.",
+            )
+
         return {
             "message": "File uploaded successfully",
+            "id": document.id,
             "filename": filename,
         }
 
@@ -148,3 +290,78 @@ def upload_document(
         status_code=400,
         detail="File could not be imported.",
     )
+
+@app.post("/register", response_model=UserResponse, status_code=201)
+def register_user(
+    user: UserRegister,
+    session: Session = Depends(get_session),
+):
+    email = str(user.email).lower()
+    existing_user = session.scalar(select(UserRecord).where(UserRecord.email == email))
+
+    if existing_user:
+        raise HTTPException(
+            status_code=409,
+            detail="Email is already registered",
+        )
+
+    new_user = UserRecord(
+        id=str(uuid4()),
+        email=email,
+        hashed_password=hash_password(user.password),
+    )
+
+    try:
+        session.add(new_user)
+        session.commit()
+        session.refresh(new_user)
+    except Exception:
+        session.rollback()
+        raise
+
+    return {
+        "id": new_user.id,
+        "email": new_user.email,
+        "message": "User registered successfully",
+    }
+
+@app.post("/login")
+def login_user(
+    user: UserLogin,
+    session: Session = Depends(get_session),
+):
+    email = str(user.email).lower()
+
+    existing_user = session.scalar(
+        select(UserRecord).where(UserRecord.email == email)
+    )
+
+    if existing_user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password",
+        )
+
+    if not verify_password(user.password, existing_user.hashed_password):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password",
+        )
+
+    access_token = create_access_token(
+        data={"sub": existing_user.id}
+    )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+    }
+
+@app.get("/users/me")
+def get_logged_in_user(
+    current_user: UserRecord = Depends(get_current_user),
+):
+    return {
+        "id": current_user.id,
+        "email": current_user.email,
+    }

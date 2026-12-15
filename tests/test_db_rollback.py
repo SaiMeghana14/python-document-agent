@@ -20,10 +20,14 @@ def test_database_write_failure_rolls_back_and_removes_file(
     original_save = importer.save_document_to_db
     failed_document_ids = []
 
-    def save_with_invalid_status(document, session=None):
+    def save_with_invalid_status(document, session=None, user_id=None):
         document.status = None
         failed_document_ids.append(document.id)
-        original_save(document, session=session)
+        original_save(
+            document,
+            session=session,
+            user_id=user_id,
+    )
 
     monkeypatch.setattr(
         importer,

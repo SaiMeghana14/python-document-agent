@@ -1,6 +1,7 @@
 import getpass
 
 from sqlalchemy import URL, String, create_engine, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 
@@ -44,7 +45,7 @@ try:
         else:
             print("Document not found.")
 
-except Exception as error:
+except SQLAlchemyError as error:
     print("Database operation failed:", error)
 
 finally:

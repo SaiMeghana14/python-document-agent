@@ -40,9 +40,11 @@ def load_documents(session: Session | None = None) -> list[DocumentRecord]:
 def save_document_to_db(
     document: Document,
     session: Session | None = None,
+    user_id: str | None = None,
 ) -> None:
     record = DocumentRecord(
         id=document.id,
+        user_id=user_id,
         original_name=document.original_name,
         file_type=document.file_type,
         sha256=document.sha256,

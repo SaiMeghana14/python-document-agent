@@ -24,10 +24,7 @@ from exercises.alembic_models import Base
 
 target_metadata = Base.metadata
 def include_object(object, name, type_, reflected, compare_to):
-    if type_ == "table" and reflected and compare_to is None:
-        return False
-
-    return True
+    return not (type_ == "table" and reflected and compare_to is None)
 
 database_url = os.getenv("DATABASE_URL")
 
