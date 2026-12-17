@@ -1,8 +1,10 @@
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen import canvas
 
 from document_agent.catalogue import load_catalogue
+from document_agent.db_models import DocumentPageRecord, DocumentRecord
 from document_agent.importer import import_folder
 
 
@@ -116,3 +118,139 @@ def test_storage_directory_symlink_is_rejected(tmp_path: Path):
 
     with pytest.raises(ValueError, match="must not be a symlink"):
         copy_to_storage(source, "abc123", link)
+
+def test_text_document_is_marked_completed(
+    input_folder: Path,
+    tmp_path: Path,
+    db_session,
+):
+    (input_folder / "status.txt").write_text(
+        "Test processing status",
+        encoding="utf-8",
+    )
+
+    result = import_folder(
+        input_folder,
+        storage_dir=tmp_path / "storage",
+        db_session=db_session,
+    )
+
+    assert result["imported"] == 1
+
+    document = db_session.query(DocumentRecord).one()
+
+    assert document.original_name == "status.txt"
+    assert document.status == "completed"
+    assert document.page_count is None
+
+def test_pdf_pages_are_saved_in_database(
+    input_folder: Path,
+    tmp_path: Path,
+    db_session,
+):
+    pdf_path = input_folder / "sample.pdf"
+
+    pdf = canvas.Canvas(str(pdf_path))
+    pdf.drawString(100, 750, "First PDF page")
+    pdf.showPage()
+    pdf.drawString(100, 750, "Second PDF page")
+    pdf.save()
+
+    result = import_folder(
+        input_folder,
+        storage_dir=tmp_path / "storage",
+        db_session=db_session,
+    )
+
+    assert result["imported"] == 1
+
+    document = db_session.query(DocumentRecord).one()
+    pages = (
+        db_session.query(DocumentPageRecord)
+        .filter_by(document_id=document.id)
+        .order_by(DocumentPageRecord.page_number)
+        .all()
+    )
+
+    assert document.status == "completed"
+    assert document.page_count == 2
+    assert len(pages) == 2
+
+    assert pages[0].page_number == 1
+    assert "First PDF page" in pages[0].extracted_text
+    assert pages[0].ocr_used is False
+
+    assert pages[1].page_number == 2
+    assert "Second PDF page" in pages[1].extracted_text
+    assert pages[1].ocr_used is False
+
+def test_failed_document_is_retained_for_retry(
+    input_folder: Path,
+    tmp_path: Path,
+    db_session,
+    monkeypatch,
+):
+    from document_agent import importer
+
+    pdf_path = input_folder / "failed.pdf"
+    pdf_path.write_bytes(b"invalid pdf content")
+
+    def raise_extraction_error(path):
+        raise RuntimeError("PDF extraction failed")
+
+    monkeypatch.setattr(importer, "read_document", raise_extraction_error)
+
+    result = import_folder(
+        input_folder,
+        storage_dir=tmp_path / "storage",
+        db_session=db_session,
+    )
+
+    document = db_session.query(DocumentRecord).one()
+
+    assert result["failed"] == 1
+    assert document.status == "failed"
+    assert Path(document.stored_path).exists()
+
+def test_pdf_ocr_flags_are_saved_correctly(
+    input_folder: Path,
+    tmp_path: Path,
+    db_session,
+    monkeypatch,
+):
+    from document_agent import importer
+    from document_agent.readers import ReadResult
+
+    pdf_path = input_folder / "mixed.pdf"
+    pdf_path.write_bytes(b"sample PDF")
+
+    def mock_read_document(path):
+        return ReadResult(
+            text="Direct text\nOCR text",
+            page_count=2,
+            page_texts=["Direct text", "OCR text"],
+            page_ocr_used=[False, True],
+        )
+
+    monkeypatch.setattr(importer, "read_document", mock_read_document)
+
+    result = import_folder(
+        input_folder,
+        storage_dir=tmp_path / "storage",
+        db_session=db_session,
+    )
+
+    document = db_session.query(DocumentRecord).one()
+
+    pages = (
+        db_session.query(DocumentPageRecord)
+        .filter_by(document_id=document.id)
+        .order_by(DocumentPageRecord.page_number)
+        .all()
+    )
+
+    assert result["imported"] == 1
+    assert document.status == "completed"
+    assert len(pages) == 2
+    assert pages[0].ocr_used is False
+    assert pages[1].ocr_used is True

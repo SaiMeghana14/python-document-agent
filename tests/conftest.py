@@ -18,6 +18,26 @@ def input_folder(tmp_path):
     return folder
 
 @pytest.fixture
+def db_session(monkeypatch):
+    load_dotenv()
+
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.fail("TEST_DATABASE_URL is not configured")
+
+    test_engine = create_engine(database_url)
+    Base.metadata.create_all(test_engine)
+
+    monkeypatch.setattr(importer, "get_engine", lambda: test_engine)
+
+    with Session(test_engine) as session:
+        yield session
+
+    session.close()
+    Base.metadata.drop_all(test_engine)
+    test_engine.dispose()
+
+@pytest.fixture
 def api_client(tmp_path, monkeypatch):
     load_dotenv()
 
@@ -27,6 +47,7 @@ def api_client(tmp_path, monkeypatch):
 
     test_engine = create_engine(database_url)
     Base.metadata.create_all(test_engine)
+    monkeypatch.setattr(api, "engine", test_engine)
 
     def override_get_session():
         with Session(test_engine) as session:

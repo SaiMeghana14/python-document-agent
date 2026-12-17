@@ -1,3 +1,53 @@
+from pathlib import Path
+
+from sqlalchemy import select
+
+from document_agent import importer
+from document_agent.api import get_session
+from document_agent.db_models import DocumentRecord
+
+
+def test_user_can_retry_failed_document(api_client, monkeypatch):
+    def fail_processing(path):
+        raise RuntimeError("Simulated processing failure")
+
+    monkeypatch.setattr(importer, "read_document", fail_processing)
+
+    upload_response = api_client.post(
+        "/documents",
+        files={
+            "file": (
+                "retry_test.txt",
+                b"This document will initially fail.",
+                "text/plain",
+            )
+        },
+    )
+
+    assert upload_response.status_code == 500
+
+    # Find the failed document in the user's document list.
+    documents_response = api_client.get("/documents")
+
+    assert documents_response.status_code == 200
+
+    failed_document = next(
+        document
+        for document in documents_response.json()
+        if document["original_name"] == "retry_test.txt"
+    )
+
+    document_id = failed_document["id"]
+    assert failed_document["status"] == "failed"
+
+    # Retry processing.
+    retry_response = api_client.post(
+        f"/documents/{document_id}/retry"
+    )
+
+    assert retry_response.status_code == 200
+    assert retry_response.json()["status"] == "completed"
+
 def test_upload_document(api_client):
     response = api_client.post(
         "/documents",
@@ -144,3 +194,110 @@ def test_user_can_delete_own_document(api_client):
     retrieve_response = api_client.get(f"/documents/{document_id}")
 
     assert retrieve_response.status_code == 404
+
+def test_user_cannot_retry_completed_document(api_client):
+    upload_response = api_client.post(
+        "/documents",
+        files={
+            "file": (
+                "completed_test.txt",
+                b"This document is already completed.",
+                "text/plain",
+            )
+        },
+    )
+
+    assert upload_response.status_code == 200
+
+    document_id = upload_response.json()["id"]
+
+    response = api_client.post(
+        f"/documents/{document_id}/retry"
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Only failed documents can be retried"
+    )
+
+def test_user_cannot_retry_another_users_document(
+    api_client, second_user_token, monkeypatch
+):
+    def fail_processing(path):
+        raise RuntimeError("Simulated processing failure")
+
+    monkeypatch.setattr(importer, "read_document", fail_processing)
+
+    upload_response = api_client.post(
+        "/documents",
+        files={
+            "file": (
+                "private_retry.txt",
+                b"This document belongs to the first user.",
+                "text/plain",
+            )
+        },
+    )
+
+    assert upload_response.status_code == 500
+
+    documents_response = api_client.get("/documents")
+    document_id = documents_response.json()[0]["id"]
+
+    second_user_headers = {
+        "Authorization": f"Bearer {second_user_token}"
+    }
+
+    response = api_client.post(
+        f"/documents/{document_id}/retry",
+        headers=second_user_headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Document not found"
+
+def test_retry_fails_when_stored_file_is_missing(api_client, monkeypatch):
+    def fail_processing(path):
+        raise RuntimeError("Simulated processing failure")
+
+    monkeypatch.setattr(importer, "read_document", fail_processing)
+
+    upload_response = api_client.post(
+        "/documents",
+        files={
+            "file": (
+                "missing_file.txt",
+                b"This file will be removed.",
+                "text/plain",
+            )
+        },
+    )
+
+    assert upload_response.status_code == 500
+
+    documents_response = api_client.get("/documents")
+    document_id = documents_response.json()[0]["id"]
+
+    # Retrieve the stored path directly from the database.
+    session_generator = get_session()
+    session = next(session_generator)
+
+    try:
+        document = session.scalar(
+            select(DocumentRecord).where(
+                DocumentRecord.id == document_id
+            )
+        )
+        document_path = Path(document.stored_path)
+    finally:
+        session_generator.close()
+
+    # Delete the stored file.
+    document_path.unlink()
+
+    response = api_client.post(
+        f"/documents/{document_id}/retry"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Stored document file not found"

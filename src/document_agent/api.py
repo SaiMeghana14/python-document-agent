@@ -11,7 +11,13 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from document_agent.db_catalogue import get_engine
+from document_agent.db_catalogue import (
+    delete_document_pages,
+    get_engine,
+    save_document_pages,
+    update_document_page_count,
+    update_document_status,
+)
 from document_agent.db_models import DocumentRecord, UserRecord
 from document_agent.importer import SUPPORTED_EXTENSIONS, import_folder
 from document_agent.readers import read_document
@@ -177,6 +183,76 @@ def get_document(
         "preview": result.text[:1000],
     }
 
+
+@app.post("/documents/{document_id}/retry")
+def retry_document(
+    document_id: str,
+    session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
+):
+    document = session.scalar(
+        select(DocumentRecord).where(
+            DocumentRecord.id == document_id,
+            DocumentRecord.user_id == current_user.id,
+        )
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found",
+        )
+
+    if document.status != "failed":
+        raise HTTPException(
+            status_code=400,
+            detail="Only failed documents can be retried",
+        )
+
+    stored_path = Path(document.stored_path).resolve()
+    storage_root = STORAGE_DIR.resolve()
+
+    if not stored_path.is_relative_to(storage_root) or not stored_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Stored document file not found",
+        )
+
+    try:
+        update_document_status(document.id, "processing", session)
+
+        result = read_document(stored_path)
+
+        if result.page_texts is not None:
+            delete_document_pages(document.id, session)
+            save_document_pages(
+                document.id,
+                result.page_texts,
+                result.page_ocr_used or [],
+                session,
+            )
+
+        update_document_page_count(
+            document.id,
+            result.page_count,
+            session,
+        )
+        update_document_status(document.id, "completed", session)
+
+        return {
+            "message": "Document processed successfully",
+            "id": document.id,
+            "status": document.status,
+        }
+
+    except Exception as error:
+        session.rollback()
+        update_document_status(document.id, "failed", session)
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Document processing failed: {error}",
+        ) from error
 
 @app.delete("/documents/{document_id}")
 def delete_document(

@@ -44,7 +44,7 @@ def create_document(
         size_bytes=size,
         size_readable=format_file_size(size),
         stored_path=stored_path,
-        status="imported",
+        status="queued",
         imported_at=datetime.now(UTC).isoformat(),
         page_count=page_count,
     )

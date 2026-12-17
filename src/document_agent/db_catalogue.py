@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from document_agent.db_models import DocumentRecord
+from document_agent.db_models import DocumentPageRecord, DocumentRecord
 from document_agent.models import Document
 
 load_dotenv()
@@ -57,12 +57,7 @@ def save_document_to_db(
     )
 
     if session is not None:
-        try:
-            session.add(record)
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
+        session.add(record)
         return
 
     engine = get_engine()
@@ -72,3 +67,91 @@ def save_document_to_db(
             db_session.commit()
     finally:
         engine.dispose()
+
+def update_document_status(
+    document_id: str,
+    status: str,
+    session: Session,
+) -> None:
+    document = session.get(DocumentRecord, document_id)
+
+    if document is None:
+        raise ValueError("Document not found")
+
+    document.status = status
+
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+def save_document_pages(
+    document_id: str,
+    page_texts: list[str],
+    page_ocr_used: list[bool],
+    session: Session,
+) -> None:
+    if len(page_texts) != len(page_ocr_used):
+        raise ValueError("Page text and OCR information must have the same length")
+
+    try:
+        for page_number, (page_text, ocr_used) in enumerate(
+            zip(page_texts, page_ocr_used, strict=True),
+            start=1,
+        ):
+            page = DocumentPageRecord(
+                document_id=document_id,
+                page_number=page_number,
+                extracted_text=page_text,
+                ocr_used=ocr_used,
+            )
+            session.add(page)
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+def load_document_pages(
+    document_id: str,
+    session: Session,
+) -> list[DocumentPageRecord]:
+    return list(
+        session.scalars(
+            select(DocumentPageRecord)
+            .where(DocumentPageRecord.document_id == document_id)
+            .order_by(DocumentPageRecord.page_number)
+        ).all()
+    )
+
+def delete_document_pages(
+    document_id: str,
+    session: Session,
+) -> None:
+    try:
+        session.query(DocumentPageRecord).filter(
+            DocumentPageRecord.document_id == document_id
+        ).delete()
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+def update_document_page_count(
+    document_id: str,
+    page_count: int | None,
+    session: Session,
+) -> None:
+    document = session.get(DocumentRecord, document_id)
+
+    if document is None:
+        raise ValueError("Document not found")
+
+    document.page_count = page_count
+
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise

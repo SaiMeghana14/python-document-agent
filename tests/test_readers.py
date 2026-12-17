@@ -1,6 +1,8 @@
 from pathlib import Path
 
+import pymupdf
 import pytest
+from reportlab.pdfgen import canvas
 
 from document_agent.readers import (
     NoExtractableTextError,
@@ -55,3 +57,82 @@ def test_no_text_pdf_message(tmp_path: Path):
         writer.write(file)
     with pytest.raises(NoExtractableTextError, match="even after OCR"):
         read_document(path)
+
+def test_reads_normal_pdf_without_ocr(tmp_path: Path):
+    path = tmp_path / "normal.pdf"
+
+    pdf = canvas.Canvas(str(path))
+    pdf.drawString(100, 750, "This is a normal PDF document.")
+    pdf.save()
+
+    result = read_document(path)
+
+    assert "normal PDF document" in result.text
+    assert result.page_count == 1
+    assert result.page_texts == ["This is a normal PDF document."]
+    assert result.page_ocr_used == [False]
+
+def test_reads_scanned_pdf_using_ocr(tmp_path: Path):
+    path = tmp_path / "scanned.pdf"
+
+    image = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 600, 200), 0)
+    image.clear_with(255)
+    image.save(str(tmp_path / "scanned.png"))
+
+    document = pymupdf.open()
+    page = document.new_page(width=600, height=200)
+    page.insert_image(page.rect, filename=str(tmp_path / "scanned.png"))
+    page_image = page.get_pixmap()
+    page_image.save(str(tmp_path / "scanned_page.png"))
+    document.save(str(path))
+    document.close()
+
+    # Add readable text to the image before using it as a scanned page.
+    image_document = pymupdf.open()
+    image_page = image_document.new_page(width=600, height=200)
+    image_page.insert_text((50, 100), "Scanned document OCR test", fontsize=24)
+    image_page.get_pixmap().save(str(tmp_path / "text.png"))
+    image_document.close()
+
+    scanned_document = pymupdf.open()
+    scanned_page = scanned_document.new_page(width=600, height=200)
+    scanned_page.insert_image(
+        scanned_page.rect,
+        filename=str(tmp_path / "text.png"),
+    )
+    scanned_document.save(str(path))
+    scanned_document.close()
+
+    result = read_document(path)
+
+    assert "Scanned document OCR test" in result.text
+    assert result.page_ocr_used == [True]
+
+def test_reads_mixed_pdf_using_direct_extraction_and_ocr(tmp_path: Path):
+    path = tmp_path / "mixed.pdf"
+
+    image_document = pymupdf.open()
+    image_page = image_document.new_page(width=600, height=200)
+    image_page.insert_text((50, 100), "Mixed PDF scanned page", fontsize=24)
+    image_page.get_pixmap().save(str(tmp_path / "mixed.png"))
+    image_document.close()
+
+    document = pymupdf.open()
+
+    text_page = document.new_page()
+    text_page.insert_text((50, 100), "Mixed PDF normal page", fontsize=12)
+
+    scanned_page = document.new_page(width=600, height=200)
+    scanned_page.insert_image(
+        scanned_page.rect,
+        filename=str(tmp_path / "mixed.png"),
+    )
+
+    document.save(str(path))
+    document.close()
+
+    result = read_document(path)
+
+    assert "Mixed PDF normal page" in result.page_texts[0]
+    assert "Mixed PDF scanned page" in result.page_texts[1]
+    assert result.page_ocr_used == [False, True]
