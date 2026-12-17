@@ -53,5 +53,5 @@ def test_no_text_pdf_message(tmp_path: Path):
     writer.add_blank_page(width=72, height=72)
     with path.open("wb") as file:
         writer.write(file)
-    with pytest.raises(NoExtractableTextError, match="OCR may be needed"):
+    with pytest.raises(NoExtractableTextError, match="even after OCR"):
         read_document(path)
