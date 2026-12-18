@@ -18,7 +18,11 @@ from document_agent.db_catalogue import (
     update_document_page_count,
     update_document_status,
 )
-from document_agent.db_models import DocumentRecord, UserRecord
+from document_agent.db_models import (
+    DocumentPageRecord,
+    DocumentRecord,
+    UserRecord,
+)
 from document_agent.importer import SUPPORTED_EXTENSIONS, import_folder
 from document_agent.readers import read_document
 from document_agent.security import (
@@ -180,9 +184,43 @@ def get_document(
         "status": document.status,
         "imported_at": document.imported_at,
         "page_count": document.page_count,
-        "preview": result.text[:1000],
+        "preview": result.text[:500],
     }
 
+
+@app.get("/documents/{document_id}/pages")
+def get_document_pages(
+    document_id: str,
+    session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
+):
+    document = session.scalar(
+        select(DocumentRecord).where(
+            DocumentRecord.id == document_id,
+            DocumentRecord.user_id == current_user.id,
+        )
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found",
+        )
+
+    pages = session.scalars(
+        select(DocumentPageRecord)
+        .where(DocumentPageRecord.document_id == document_id)
+        .order_by(DocumentPageRecord.page_number)
+    ).all()
+
+    return [
+        {
+            "page_number": page.page_number,
+            "extracted_text": page.extracted_text,
+            "ocr_used": page.ocr_used,
+        }
+        for page in pages
+    ]
 
 @app.post("/documents/{document_id}/retry")
 def retry_document(

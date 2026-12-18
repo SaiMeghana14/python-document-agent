@@ -1,37 +1,80 @@
 # Python Document Agent
 
-A Python-based document management application for importing, storing, listing and inspecting documents.
+A Python-based document management application that allows users to upload, store, process, list, preview and inspect documents through a command-line interface, REST API and Streamlit web interface.
 
-The application uses PostgreSQL to store document metadata, SQLAlchemy for database operations, Alembic for database migrations, and FastAPI to provide document-management API endpoints.
+The application uses **FastAPI** for backend APIs, **PostgreSQL** for persistent data storage, **SQLAlchemy** for database operations, **Alembic** for database migrations and **Streamlit** for the user interface.
 
-It supports TXT, MD, CSV and text-based PDF files, with SHA-256 duplicate detection, file validation, error handling and automated testing.
-
+It supports TXT, Markdown, CSV and PDF documents, with SHA-256 duplicate detection, JWT authentication, page-by-page PDF text extraction, OCR for scanned PDF pages, document processing statuses and retry functionality.
 
 ---
 
 ## 1. Features
 
-The application supports:
+### Document Management
+- Import and upload TXT, MD, CSV and PDF files.
+- Store uploaded files in managed storage.
+- Generate SHA-256 hashes to identify duplicate content.
+- Prevent duplicate document uploads.
+- Allow files with the same name but different contents.
+- List, inspect and retrieve documents.
+- Delete documents.
+- Preserve document files and metadata across application restarts.
 
-- Importing `.txt`, `.md`, `.csv` and text-based `.pdf` files.
-- Copying accepted documents into managed storage without modifying the original files.
-- Storing document metadata in PostgreSQL.
-- Retaining JSON catalogue support for applicable workflows.
-- Generating SHA-256 hashes to identify duplicate content.
-- Skipping documents whose content has already been imported.
-- Keeping files with the same name but different content as separate documents.
-- Listing imported documents.
-- Inspecting document details and extracted content.
-- Providing an interactive command-line menu.
-- Detecting unsupported file formats.
-- Handling PDFs without extractable text.
-- Validating input paths to help prevent unsafe file imports.
-- Continuing batch imports when an individual file fails.
-- Providing REST API endpoints using FastAPI.
-- Uploading and retrieving documents through Swagger UI.
-- Handling database errors and cleaning up stored files when database saving fails.
+### User Authentication and Security
+- User registration.
+- User login.
+- JWT-based authentication.
+- Password hashing.
+- Protected document endpoints.
+- Document ownership enforcement.
+- Users can access and manage only their own documents.
 
-**Important:** Image OCR is not implemented. PNG, JPG and JPEG files are unsupported. PDFs must contain extractable text to be imported.
+### PDF Text Extraction and OCR
+- Extract PDF text page by page using PyPDF.
+- Use Tesseract OCR when a PDF page has no directly extractable text.
+- Support regular text-based PDFs.
+- Support scanned PDFs.
+- Support mixed PDFs containing both text-based and scanned pages.
+- Record whether OCR was used for each page.
+- Treat TXT and Markdown files as one logical page for extracted-text storage.
+
+### Database Storage
+- Store document metadata in PostgreSQL.
+- Store extracted page text in a separate database table.
+- Store page numbers and OCR usage information.
+- Maintain relationships between users, documents and document pages.
+- Manage database schema changes using Alembic.
+
+### Document Processing
+- Maintain document statuses:
+  - `queued`
+  - `processing`
+  - `completed`
+  - `failed`
+- Update document status during processing.
+- Retain failed document records where possible.
+- Allow users to retry failed document processing.
+- Validate document ownership before retrying.
+
+### Streamlit User Interface
+- Login and logout.
+- Upload documents.
+- View uploaded documents.
+- Display document metadata and processing status.
+- Preview extracted document content.
+- View extracted text page by page.
+- Display the extraction method (direct text extraction or OCR).
+- Delete documents.
+- Retry failed document processing.
+
+### Additional Features
+- Interactive command-line interface.
+- JSON catalogue support for applicable workflows.
+- Input file validation.
+- Unsupported file detection.
+- Error handling and storage cleanup after database failures.
+- Automated testing using Pytest.
+- Code-quality checks using Ruff.
 
 ---
 
@@ -77,6 +120,7 @@ python-document-agent/
 │       ├── interactive.py
 │       ├── models.py
 │       ├── readers.py
+│       ├── security.py
 │       └── storage.py
 │
 ├── tests/
@@ -90,12 +134,12 @@ python-document-agent/
 ├── .env.example
 ├── .gitignore
 ├── .python-version
+├── app.py
 ├── document_alembic.ini
 ├── pyproject.toml
 ├── README.md
 └── uv.lock
 ```
-
 
 ---
 
@@ -105,24 +149,30 @@ python-document-agent/
 |---|---|
 | Python 3.13 | Main programming language |
 | uv | Project and dependency management |
-| PostgreSQL | Relational database for document metadata |
+| PostgreSQL | Persistent database |
 | Psycopg | PostgreSQL database driver |
-| SQLAlchemy | Database connectivity and ORM models |
+| SQLAlchemy | Database connectivity and ORM |
 | Alembic | Database schema migrations |
-| FastAPI | Building REST API endpoints |
-| Pydantic | API request and response validation |
-| Uvicorn | Running the FastAPI application |
-| python-dotenv | Loading environment variables |
-| pypdf | Extracting text from PDF files |
+| FastAPI | REST API development |
+| Pydantic | Request and response validation |
+| Uvicorn | Running the API server |
+| Streamlit | Web-based user interface |
+| Requests | Communication between Streamlit and FastAPI |
+| PyJWT | JWT authentication |
+| pwdlib | Password hashing |
+| pypdf | PDF text extraction |
+| PyMuPDF | Rendering PDF pages for OCR |
+| pytesseract | OCR integration |
+| Tesseract OCR | Text recognition from scanned pages |
+| Pillow | Image processing |
 | pandas | CSV processing and data analysis |
 | NumPy | Array operations |
+| python-dotenv | Environment variable management |
 | pytest | Automated testing |
-| Ruff | Python code-quality and lint checks |
+| Ruff | Code-quality and lint checks |
 | mypy | Static type checking |
 | hashlib | SHA-256 content hashing |
 | pathlib | File and directory handling |
-| argparse | Command-line argument handling |
-| logging | Application log messages |
 
 ---
 
@@ -135,70 +185,341 @@ Install the following:
 - Python 3.13
 - uv
 - PostgreSQL 18
+- Tesseract OCR
 
-Open PowerShell and navigate to the project folder:
+### Clone or Navigate to the Project
+
+Open PowerShell:
 
 ```powershell
 cd D:\python-document-agent
 ```
 
-### Install dependencies
-
-Run:
+### Install Dependencies
 
 ```powershell
 uv sync
 ```
 
-This creates or updates the virtual environment and installs the dependencies specified in `pyproject.toml` and `uv.lock`.
+This installs the dependencies specified in `pyproject.toml` and `uv.lock` and prepares the virtual environment.
 
-### Database Configuration
+### Configure PostgreSQL
 
-The application uses PostgreSQL to store document metadata.
-
-Create the development and test databases in PostgreSQL:
+Create two databases:
 
 - `document_agent_dev`
 - `document_agent_test`
 
-Create a local `.env` file in the project root.
+Create a `.env` file in the project root.
 
 Add the following configuration:
 
 ```env
 DATABASE_URL=postgresql+psycopg://username:password@localhost:5432/document_agent_dev
 TEST_DATABASE_URL=postgresql+psycopg://username:password@localhost:5432/document_agent_test
+SECRET_KEY=your-secret-key
+TESSERACT_CMD=C:\Path\To\tesseract.exe
 ```
 
-Replace the username and password with your local PostgreSQL credentials.
+Replace the database username, password, secret key and Tesseract executable path with your local values.
 
-The `.env` file contains local database credentials and must not be committed to Git.
+**Important:**
+- Never commit `.env` to Git.
+- Use `.env.example` as a template.
+- Keep database credentials and JWT secrets private.
+- Tesseract must be installed separately; installing `pytesseract` alone is not sufficient.
 
-The `.env.example` file provides a template without actual credentials.
+### Configure Tesseract OCR
+
+Install Tesseract OCR and locate its executable.
+
+Set the executable path in `.env`:
+
+```env
+TESSERACT_CMD=C:\Path\To\tesseract.exe
+```
+
+The application uses this path to communicate with the Tesseract OCR engine.
 
 ### Run Database Migrations
 
-Apply the database migrations using Alembic:
+Apply all database migrations:
 
 ```powershell
 uv run alembic -c document_alembic.ini upgrade head
 ```
 
-This creates or updates the database schema according to the migration files.
+This creates or updates the required database tables.
 
 ---
 
-## 5. Running the Document Application
+## 5. Database Design
 
-Run the following commands from the project root.
+The application uses PostgreSQL to store user information, document metadata and extracted page content.
 
-### Display Available Commands
+### Users Table
+
+Stores registered user information.
+
+Important fields:
+
+- User ID
+- Email
+- Hashed password
+- Created timestamp
+
+### Documents Table
+
+Stores document metadata.
+
+Important fields:
+
+- Document ID
+- User ID
+- Original filename
+- File type
+- SHA-256 hash
+- File size
+- Stored file path
+- Processing status
+- Import timestamp
+- Page count
+
+### Document Pages Table
+
+Stores extracted content for individual document pages.
+
+Important fields:
+
+- Page record ID
+- Document ID
+- Page number
+- Extracted text
+- OCR usage flag
+
+The `document_id` field connects each page to its corresponding document.
+
+A unique constraint prevents duplicate page numbers for the same document.
+
+---
+
+## 6. Running the Application
+
+Activate the virtual environment:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### A. Run the FastAPI Backend
+
+```powershell
+python -m uvicorn document_agent.api:app --reload
+```
+
+The API runs at:
+
+`http://127.0.0.1:8000`
+
+### B. Open Swagger UI
+
+Visit:
+
+`http://127.0.0.1:8000/docs`
+
+Swagger UI allows you to register users, log in, upload documents and test API endpoints.
+
+### C. Run the Streamlit Frontend
+
+Open another PowerShell terminal, navigate to the project directory and activate the virtual environment.
+
+Run:
+
+```powershell
+python -m streamlit run app.py
+```
+
+The Streamlit application is available at:
+
+`http://localhost:8501`
+
+The frontend communicates with the FastAPI backend using HTTP requests.
+
+**Important:** Start the FastAPI server before using the Streamlit application.
+
+---
+
+## 7. API Endpoints
+
+The FastAPI backend provides the following endpoints.
+
+### Authentication
+
+| HTTP Method | Endpoint | Description |
+|---|---|---|
+| POST | `/register` | Register a new user |
+| POST | `/login` | Authenticate and obtain a JWT |
+| GET | `/users/me` | Retrieve the authenticated user's information |
+
+### Document Management
+
+| HTTP Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | Check API status |
+| POST | `/documents` | Upload a document |
+| GET | `/documents` | List the authenticated user's documents |
+| GET | `/documents/{document_id}` | Retrieve document details and preview |
+| GET | `/documents/{document_id}/pages` | Retrieve extracted page text |
+| POST | `/documents/{document_id}/retry` | Retry a failed document |
+| DELETE | `/documents/{document_id}` | Delete a document |
+
+### Example API Workflow
+
+1. Register a user using `/register`.
+2. Log in using `/login`.
+3. Copy the returned access token.
+4. Authorize requests using the Bearer token in Swagger UI.
+5. Upload a document using `/documents`.
+6. Retrieve the document ID from the response.
+7. List documents using `/documents`.
+8. Retrieve document details using its ID.
+9. Retrieve extracted page text using the pages endpoint.
+
+### Common HTTP Status Codes
+
+| Status Code | Description |
+|---|---|
+| 200 | Request successful |
+| 201 | Resource created, where applicable |
+| 400 | Invalid request or unsupported file |
+| 401 | Authentication required or invalid token |
+| 403 | Access forbidden |
+| 404 | Document or resource not found |
+| 409 | Duplicate document or conflicting operation |
+| 422 | Request validation failed |
+| 500 | Internal processing or server error |
+
+All protected document endpoints enforce user authentication and ownership checks.
+
+---
+
+## 8. Document Processing Workflow
+
+The document processing workflow follows these steps:
+
+1. A registered user logs in.
+2. The user uploads a supported document.
+3. The application validates the filename and file extension.
+4. The file is copied into managed storage.
+5. A SHA-256 hash is generated to identify duplicate content.
+6. Duplicate documents are rejected.
+7. A document record is created in PostgreSQL with a queued status.
+8. The document status changes to processing.
+9. The appropriate reader extracts the document content.
+10. Extracted page information is saved in PostgreSQL.
+11. The page count is updated.
+12. The document status changes to completed.
+13. If processing fails, the document is marked as failed where a document record exists.
+14. Failed documents can be retried through the API or Streamlit interface.
+
+The processing and retry workflow is executed through the application. It does not currently require a separate Celery or Redis worker service.
+
+---
+
+## 9. Text Extraction and OCR
+
+The application supports different document-reading methods depending on the file type.
+
+### TXT and Markdown Files
+
+- Reads content using UTF-8 encoding.
+- Stores the entire content as one logical page.
+- Uses direct text extraction.
+- Does not require OCR.
+
+### CSV Files
+
+- Reads CSV rows using Python's CSV reader.
+- Validates the header and row structure.
+- Provides a text preview of the CSV contents.
+
+### Regular PDFs
+
+The application uses `pypdf` to extract text directly from each PDF page.
+
+- Processes pages individually.
+- Stores extracted text.
+- Marks OCR usage as false when direct extraction succeeds.
+
+### Scanned PDFs
+
+Scanned PDFs contain page images instead of selectable text.
+
+The application uses:
+
+1. PyMuPDF to render PDF pages as images.
+2. Pillow to process the rendered images.
+3. Tesseract OCR through pytesseract to recognize text.
+
+The extracted text is saved in PostgreSQL, and the OCR usage flag is set to true.
+
+### Mixed PDFs
+
+A mixed PDF may contain both selectable-text pages and scanned pages.
+
+The application checks each page individually:
+
+- Uses direct text extraction when available.
+- Uses OCR when direct text extraction returns no text.
+- Stores the extraction method separately for each page.
+
+### Table Extraction
+
+Text-based PDF tables can be extracted as text, and their row information may remain readable.
+
+However, the application does not currently implement dedicated table-structure extraction into CSV or Excel.
+
+OCR may recognize text inside scanned tables, but preserving their original row and column structure is not guaranteed.
+
+---
+
+## 10. Document Processing Statuses and Retry
+
+Each document has a processing status.
+
+| Status | Meaning |
+|---|---|
+| queued | Document is waiting to be processed |
+| processing | Document extraction is in progress |
+| completed | Document processing succeeded |
+| failed | Document processing encountered an error |
+
+### Retry Functionality
+
+Users can retry documents whose processing status is failed.
+
+The retry endpoint:
+
+- Checks document ownership.
+- Verifies that the document is eligible for retry.
+- Checks whether the stored file exists.
+- Reprocesses the document.
+- Updates its page content and page count.
+- Updates its status to completed or failed.
+
+Completed documents cannot be retried through this endpoint.
+
+---
+
+## 11. CLI Application
+
+The project also retains its command-line interface.
+
+Display available commands:
 
 ```powershell
 uv run docagent --help
 ```
-
-The command-line application provides three main commands: `import`, `list` and `inspect`.
 
 ### Import Documents
 
@@ -206,15 +527,11 @@ The command-line application provides three main commands: `import`, `list` and 
 uv run docagent import samples/input
 ```
 
-This reads supported files from the input folder, checks their contents and imports accepted documents into managed storage.
-
-### List Imported Documents
+### List Documents
 
 ```powershell
 uv run docagent list
 ```
-
-This displays imported documents and their available metadata.
 
 ### Inspect a Document
 
@@ -224,15 +541,13 @@ uv run docagent inspect YOUR_DOCUMENT_ID
 
 Replace `YOUR_DOCUMENT_ID` with an actual document ID.
 
-The inspect command displays document details and a preview of its extracted content.
-
 ### Run the Interactive Application
 
 ```powershell
 uv run python -m document_agent.interactive
 ```
 
-The interactive application provides four menu options:
+The interactive application provides four options:
 
 1. Import documents.
 2. List saved documents.
@@ -241,214 +556,114 @@ The interactive application provides four menu options:
 
 ---
 
-## 6. FastAPI Application
+## 12. Alembic Database Migrations
 
-The project provides a REST API using FastAPI to manage imported documents.
+Alembic manages database schema changes.
 
-### Start the API Server
+Migration configuration is stored in `document_alembic.ini`, and migration scripts are maintained in `document_migrations/`.
 
-Run:
-
-```powershell
-uv run uvicorn document_agent.api:app --reload
-```
-
-The API runs locally at:
-
-`http://127.0.0.1:8000`
-
-### Swagger UI
-
-Open the following URL in a browser:
-
-`http://127.0.0.1:8000/docs`
-
-Swagger UI allows users to execute API requests and view their responses.
-
-### Available API Endpoints
-
-| HTTP Method | Endpoint | Description |
-|---|---|---|
-| GET | `/` | Check API status |
-| GET | `/documents` | List imported documents |
-| GET | `/documents?file_type=pdf` | Filter documents by file type |
-| GET | `/documents?limit=10` | Limit the number of returned documents |
-| GET | `/documents/{document_id}` | Retrieve document details and preview |
-| POST | `/documents` | Upload a document |
-
-### API Error Handling
-
-The API handles common errors using HTTP status codes:
-
-| Status Code | Description |
-|---|---|
-| 400 | Invalid filename or unsupported file type |
-| 404 | Document or stored file not found |
-| 409 | Duplicate document upload |
-| 500 | File import failure |
-
-The API uses Pydantic response models and request-scoped SQLAlchemy database sessions.
-
----
-
-## 7. Application Workflow
-
-The document import process follows these steps:
-
-1. The user selects an input folder or uploads a document through the API.
-2. The application validates the input path and file type.
-3. Supported files are identified.
-4. The appropriate reader extracts the document content.
-5. A SHA-256 hash is calculated to identify duplicate content.
-6. Duplicate documents are skipped.
-7. Accepted files are copied into managed storage.
-8. Document metadata is saved in PostgreSQL.
-9. The user can list and inspect imported documents using the CLI or FastAPI endpoints.
-
-The application handles individual file errors so that one unsupported or invalid document does not stop the entire batch.
-
----
-
-## 8. PostgreSQL and Database Integration
-
-PostgreSQL is used to store document metadata.
-
-The project uses SQLAlchemy to interact with the database and Alembic to manage schema changes.
-
-### Database Model
-
-The `DocumentRecord` model represents a document in the PostgreSQL database.
-
-It stores information such as:
-
-- Document ID.
-- Original filename.
-- File type.
-- SHA-256 hash.
-- File size.
-- Stored file path.
-- Import status.
-- Import timestamp.
-- PDF page count.
-
-The SHA-256 column has a unique constraint to prevent duplicate document content from being stored.
-
-### Database Operations
-
-The database integration supports:
-
-- Connecting to PostgreSQL.
-- Creating and retrieving document records.
-- Listing stored documents.
-- Checking for duplicate content.
-- Managing database sessions.
-- Handling database errors and transaction rollbacks.
-
-### JSON Catalogue Migration
-
-The project includes functionality to migrate existing JSON catalogue records into PostgreSQL while preserving document information and existing stored files.
-
----
-
-## 9. Alembic Database Migrations
-
-Alembic is used to manage database schema changes.
-
-The migration configuration is stored in `document_alembic.ini`, and migration scripts are maintained in `document_migrations/`.
-
-### Useful Commands
-
-Check the current database revision:
+### Check Current Revision
 
 ```powershell
 uv run alembic -c document_alembic.ini current
 ```
 
-View migration history:
+### View Migration History
 
 ```powershell
 uv run alembic -c document_alembic.ini history
 ```
 
-Create a new migration:
+### Create a New Migration
 
 ```powershell
 uv run alembic -c document_alembic.ini revision --autogenerate -m "describe schema change"
 ```
 
-Apply migrations:
+### Apply Migrations
 
 ```powershell
 uv run alembic -c document_alembic.ini upgrade head
 ```
 
-Roll back one migration:
+### Roll Back One Migration
 
 ```powershell
 uv run alembic -c document_alembic.ini downgrade -1
 ```
 
-**Important:** Database credentials must be stored in environment variables or a local `.env` file. Do not commit passwords or other secrets to Git.
+Always review autogenerated migration scripts before applying them.
 
 ---
 
-## 10. Running Tests and Code Checks
+## 13. Testing and Code Quality
 
-### Run the Automated Test Suite
+The project includes automated tests using Pytest.
+
+### Run All Tests
 
 ```powershell
 python -m pytest -v
 ```
 
-The tests cover:
-
-- Document reading and importing.
-- Duplicate detection.
-- Catalogue operations.
-- API document uploads.
-- API document retrieval.
-- Unsupported file uploads.
-- Unknown document IDs.
-- Database transaction rollback.
-- Storage cleanup after a failed database write.
-
-### Run Ruff Checks
+### Run Ruff
 
 ```powershell
-python -m ruff check src/document_agent tests document_migrations
+ruff check .
 ```
 
-Ruff checks the Python source code for common errors and code-quality issues.
-
-### Run Mypy
+### Run Tests for Specific Modules
 
 ```powershell
-python -m mypy src
+python -m pytest tests/test_readers.py -v
 ```
 
-Mypy checks type annotations and identifies potential type-related issues.
+```powershell
+python -m pytest tests/test_importer.py -v
+```
 
-### Testing Results
+```powershell
+python -m pytest tests/test_api.py -v
+```
 
-The complete pytest suite and Ruff checks were successfully executed during development.
+### Areas Covered by Testing
 
-Run the commands again to verify the latest repository changes before submission.
+- Reading TXT, Markdown, CSV and PDF files.
+- Direct PDF text extraction.
+- OCR for scanned PDF pages.
+- Mixed PDF extraction.
+- Document importing and duplicate detection.
+- Database operations.
+- Page-level text storage.
+- Processing status updates.
+- Document retry functionality.
+- User registration and authentication.
+- Document ownership and access restrictions.
+- Document uploads and retrieval.
+- Document deletion.
+- Missing stored files.
+- Database write failures and storage cleanup.
+
+Run the full test suite and Ruff checks after making changes to verify that existing functionality remains intact.
 
 ---
 
-## 11. Known Limitations
+## 14. Known Limitations
 
-- OCR is not implemented.
-- PNG, JPG and JPEG image files are unsupported.
-- PDFs without extractable text cannot be imported.
-- The FastAPI application is designed for local use and is not configured as a production deployment.
-- PostgreSQL is used as the default database for document metadata.
+- Image files such as PNG, JPG and JPEG are not supported as standalone document uploads.
+- OCR is implemented for scanned PDF pages, not standalone image uploads.
+- OCR accuracy depends on scan quality, resolution, text clarity and document layout.
+- Complex table layouts may not retain their original row and column structure.
+- Dedicated structured table extraction into CSV or Excel is not implemented.
+- Document processing currently runs through the application workflow rather than a separate background worker system.
+- The application is configured for local development and is not yet production-hardened.
+- A PDF viewer for displaying the original PDF visually is not currently part of the Streamlit interface.
 
 ---
 
-## 12. Python Practice Exercises
+## 15. Python Practice Exercises
 
-The `exercises/` folder contains separate programs covering Python concepts practised during the assignment.
+The `exercises/` directory contains separate programs covering Python concepts practised during the assignment.
 
 Topics include:
 
@@ -461,7 +676,7 @@ Topics include:
 - Exception handling.
 - Decorators and type hints.
 - File handling and storage.
-- CSV processing using pandas.
+- CSV processing.
 - Logging and debugging.
 - PostgreSQL connectivity.
 - SQLAlchemy models and Alembic migrations.
@@ -470,23 +685,26 @@ For the complete exercise list and commands, see [`exercises/README.md`](exercis
 
 ---
 
-## 13. Sample Documents
+## 16. Sample Documents
 
-The `samples/input/` folder contains documents used to test the application.
+The `samples/input/` directory contains documents used for testing.
 
-The samples include:
+Sample documents can include:
 
-- Text and Markdown files.
+- Text files.
+- Markdown files.
 - CSV files.
-- Selectable-text PDF files.
-- An image-only PDF.
-- An image file used to test unsupported file handling.
+- Selectable-text PDFs.
+- Scanned PDFs.
+- Mixed PDFs.
 
-The `samples/manifest.csv` file records sample filenames and related information.
+These files help test document importing, extraction, OCR and error handling.
+
+Additional test documents can be uploaded through the Streamlit interface or FastAPI Swagger UI.
 
 ---
 
-## 14. Assignment Documentation
+## 17. Assignment Documentation
 
 The assignment work log is maintained in [`docs/assignment-notes.md`](docs/assignment-notes.md).
 
@@ -496,14 +714,26 @@ It records:
 - Application design and implementation.
 - Python concepts and practice exercises.
 - Database integration and migration practice.
-- Testing results.
-- Debugging experience.
-- Issues encountered and lessons learned.
+- PDF extraction and OCR implementation.
+- Authentication and ownership.
+- Processing statuses and retry functionality.
+- Testing and debugging.
+- Challenges encountered and lessons learned.
 
 ---
 
-## 15. Project Purpose
+## 18. Project Outcome
 
-This project was developed to practise Python programming fundamentals and apply them to a practical document-management application.
+The Python Document Agent brings together Python programming, file handling, database management, backend API development, authentication, PDF text extraction, OCR, document processing and frontend integration.
 
-It combines file handling, modular programming, object-oriented concepts, error handling, data processing, PostgreSQL database integration, REST API development and automated testing in one repository.
+The completed application supports:
+
+- Secure document management through user authentication.
+- Persistent storage using PostgreSQL.
+- PDF text extraction and OCR.
+- Page-level extracted-text storage.
+- Document processing statuses and retry functionality.
+- A Streamlit frontend integrated with FastAPI.
+- Automated tests and code-quality checks.
+
+The project provided practical experience in developing and integrating the components of a complete Python-based document management application.

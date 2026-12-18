@@ -4,6 +4,7 @@ import pytest
 from reportlab.pdfgen import canvas
 
 from document_agent.catalogue import load_catalogue
+from document_agent.db_catalogue import load_document_pages
 from document_agent.db_models import DocumentPageRecord, DocumentRecord
 from document_agent.importer import import_folder
 
@@ -141,7 +142,14 @@ def test_text_document_is_marked_completed(
 
     assert document.original_name == "status.txt"
     assert document.status == "completed"
-    assert document.page_count is None
+    assert document.page_count == 1
+
+    pages = load_document_pages(document.id, db_session)
+
+    assert len(pages) == 1
+    assert pages[0].page_number == 1
+    assert pages[0].extracted_text == "Test processing status"
+    assert pages[0].ocr_used is False
 
 def test_pdf_pages_are_saved_in_database(
     input_folder: Path,

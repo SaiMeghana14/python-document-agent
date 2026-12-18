@@ -32,7 +32,14 @@ class ReadResult:
     page_ocr_used: list[bool] | None = None
 
 def read_text_file(path: Path) -> ReadResult:
-    return ReadResult(text=path.read_text(encoding="utf-8-sig"))
+    text = path.read_text(encoding="utf-8-sig")
+
+    return ReadResult(
+        text=text,
+        page_count=1,
+        page_texts=[text],
+        page_ocr_used=[False],
+    )
 
 def read_csv_file(path: Path) -> ReadResult:
     with path.open("r", encoding="utf-8-sig", newline="") as file:
