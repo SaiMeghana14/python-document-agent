@@ -50,6 +50,7 @@ def read_csv_file(path: Path) -> ReadResult:
         raise ValueError("CSV file is empty or has no header row.")
 
     headers = rows[0]
+
     for line_number, row in enumerate(rows[1:], start=2):
         if len(row) != len(headers):
             raise ValueError(
@@ -58,8 +59,20 @@ def read_csv_file(path: Path) -> ReadResult:
             )
 
     preview_rows = rows[1:6]
-    preview = "\n".join([", ".join(headers)] + [", ".join(row) for row in preview_rows])
-    return ReadResult(text=preview, csv_headers=headers, csv_rows=preview_rows)
+    preview = "\n".join(
+        [", ".join(headers)] + [", ".join(row) for row in preview_rows]
+    )
+
+    full_text = "\n".join(", ".join(row) for row in rows)
+
+    return ReadResult(
+        text=preview,
+        page_count=1,
+        csv_headers=headers,
+        csv_rows=preview_rows,
+        page_texts=[full_text],
+        page_ocr_used=[False],
+    )
 
 def extract_text_using_ocr(page: pymupdf.Page) -> str:
     pixmap = page.get_pixmap(dpi=200, alpha=False)
