@@ -375,9 +375,20 @@ def upload_document(
         )
 
     if result["failed"]:
+        error_messages = result["errors"]
+
+        is_no_text_error = any(
+            "No readable text" in message
+            or "No extractable text" in message
+            for message in error_messages
+        )
+
         raise HTTPException(
-            status_code=500,
-            detail="File import failed.",
+            status_code=422 if is_no_text_error else 500,
+            detail={
+                "message": "Document processing failed.",
+                "errors": error_messages,
+            },
         )
 
     if result["imported"]:

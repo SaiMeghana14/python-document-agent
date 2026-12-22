@@ -48,12 +48,15 @@ def test_missing_input_folder_raises(tmp_path: Path):
         import_folder(tmp_path / "missing", tmp_path / "catalogue.json", tmp_path / "storage")
 
 
-def test_unsupported_file_does_not_stop_batch(input_folder: Path, tmp_path: Path):
-    (input_folder / "photo.jpg").write_bytes(b"image")
+def test_invalid_image_does_not_stop_batch(input_folder: Path, tmp_path: Path):
+    (input_folder / "photo.jpg").write_bytes(b"not a valid image")
     (input_folder / "ok.txt").write_text("valid", encoding="utf-8")
+
     result = import_folder(input_folder, tmp_path / "catalogue.json", tmp_path / "storage")
+
     assert result["imported"] == 1
-    assert result["unsupported"] == 1
+    assert result["failed"] == 1
+    assert result["unsupported"] == 0
 
 
 def test_original_file_is_not_changed(input_folder: Path, tmp_path: Path):
@@ -120,6 +123,7 @@ def test_storage_directory_symlink_is_rejected(tmp_path: Path):
     with pytest.raises(ValueError, match="must not be a symlink"):
         copy_to_storage(source, "abc123", link)
 
+
 def test_text_document_is_marked_completed(
     input_folder: Path,
     tmp_path: Path,
@@ -150,6 +154,7 @@ def test_text_document_is_marked_completed(
     assert pages[0].page_number == 1
     assert pages[0].extracted_text == "Test processing status"
     assert pages[0].ocr_used is False
+
 
 def test_pdf_pages_are_saved_in_database(
     input_folder: Path,
@@ -192,6 +197,7 @@ def test_pdf_pages_are_saved_in_database(
     assert "Second PDF page" in pages[1].extracted_text
     assert pages[1].ocr_used is False
 
+
 def test_failed_document_is_retained_for_retry(
     input_folder: Path,
     tmp_path: Path,
@@ -219,6 +225,7 @@ def test_failed_document_is_retained_for_retry(
     assert result["failed"] == 1
     assert document.status == "failed"
     assert Path(document.stored_path).exists()
+
 
 def test_pdf_ocr_flags_are_saved_correctly(
     input_folder: Path,

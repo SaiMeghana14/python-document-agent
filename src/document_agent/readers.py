@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import pymupdf
 import pytesseract
 from dotenv import load_dotenv
@@ -20,6 +21,9 @@ class UnsupportedFileError(Exception):
     pass
 
 class NoExtractableTextError(Exception):
+    pass
+
+class OCRProcessingError(Exception):
     pass
 
 @dataclass
@@ -78,7 +82,117 @@ def extract_text_using_ocr(page: pymupdf.Page) -> str:
     pixmap = page.get_pixmap(dpi=200, alpha=False)
     image = Image.open(io.BytesIO(pixmap.tobytes("png")))
 
-    return pytesseract.image_to_string(image).strip()
+    return run_tesseract(image)
+
+def run_tesseract(image: Image.Image, config: str = "") -> str:
+    try:
+        return pytesseract.image_to_string(
+            image,
+            config=config,
+        ).strip()
+
+    except pytesseract.pytesseract.TesseractNotFoundError as error:
+        raise OCRProcessingError(
+            "Tesseract OCR engine was not found. Check the TESSERACT_CMD setting."
+        ) from error
+
+    except pytesseract.pytesseract.TesseractError as error:
+        raise OCRProcessingError(
+            "Tesseract encountered an error while extracting text."
+        ) from error
+
+def run_tesseract_with_confidence(
+    image: Image.Image,
+    config: str = "",
+) -> str:
+    try:
+        result = pytesseract.image_to_data(
+            image,
+            config=config,
+            output_type=pytesseract.Output.DICT,
+        )
+
+    except pytesseract.pytesseract.TesseractNotFoundError as error:
+        raise OCRProcessingError(
+            "Tesseract OCR engine was not found. Check the TESSERACT_CMD setting."
+        ) from error
+
+    except pytesseract.pytesseract.TesseractError as error:
+        raise OCRProcessingError(
+            "Tesseract encountered an error while extracting text."
+        ) from error
+
+    words = []
+
+    for word, confidence in zip(result["text"], result["conf"]):
+        word = word.strip()
+
+        if not word:
+            continue
+
+        try:
+            confidence = float(confidence)
+        except ValueError:
+            return ""
+
+        print(f"Detected word: {word!r}, Confidence: {confidence}")
+
+        if confidence < 60:
+            print("OCR rejected because confidence is below 60.")
+            return ""
+
+        words.append(word)
+
+    if not words:
+        return ""\\
+
+    return " ".join(words)
+   
+def read_image_file(path: Path) -> ReadResult:
+    image = cv2.imread(str(path))
+
+    if image is None:
+        raise ValueError("Could not open image file.")
+
+    # Convert image to grayscale
+    gray_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    gray_image = cv2.resize(
+        gray_image,
+        None,
+        fx=2,
+        fy=2,
+        interpolation=cv2.INTER_CUBIC,
+    )
+
+    # Remove noise
+    denoised_image = cv2.medianBlur(gray_image, 3)
+
+    # Improve text contrast
+    processed_image = cv2.threshold(
+        denoised_image,
+        0,
+        255,
+        cv2.THRESH_BINARY + cv2.THRESH_OTSU,
+    )[1]
+
+    # Extract text using Tesseract
+    extracted_text = run_tesseract_with_confidence(
+        Image.fromarray(processed_image),
+        config="--psm 6",
+    )
+
+    if not extracted_text:
+        raise NoExtractableTextError(
+            "No readable text was found in the image. "
+            "Please upload a clearer image containing printed text."
+        )
+
+    return ReadResult(
+        text=extracted_text,
+        page_count=1,
+        page_texts=[extracted_text],
+        page_ocr_used=[True],
+    )
 
 def read_pdf_file(path: Path) -> ReadResult:
     reader = PdfReader(str(path))
@@ -128,6 +242,6 @@ def read_document(path: Path) -> ReadResult:
     if extension == ".pdf":
         return read_pdf_file(path)
     if extension in {".png", ".jpg", ".jpeg"}:
-        raise UnsupportedFileError("Image files are not supported; OCR is outside this version.")
+        return read_image_file(path)
     raise UnsupportedFileError(f"Unsupported file type: {extension or '(no extension)'}")
 

@@ -18,8 +18,15 @@ from document_agent.models import create_document
 from document_agent.readers import NoExtractableTextError, read_document
 from document_agent.storage import STORAGE_DIR, calculate_hash, copy_to_storage
 
-SUPPORTED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf"}
-
+SUPPORTED_EXTENSIONS = {
+    ".txt",
+    ".md",
+    ".csv",
+    ".pdf",
+    ".png",
+    ".jpg",
+    ".jpeg",
+}
 
 def import_folder(
     folder: str | Path,
@@ -27,7 +34,7 @@ def import_folder(
     storage_dir: Path | None = None,
     db_session: Session | None = None,
     user_id: str | None = None,
-) -> dict[str, int]:
+) -> dict[str, int | list[str]]:
     """Import supported files and track their processing status."""
     input_folder = Path(folder).resolve()
 
@@ -42,6 +49,7 @@ def import_folder(
     use_database = catalogue_path is None
 
     counts = {"imported": 0, "duplicates": 0, "unsupported": 0, "failed": 0}
+    errors: list[str] = []
 
     engine = None
     own_session = False
@@ -79,12 +87,7 @@ def import_folder(
                 continue
 
             if candidate.suffix.lower() not in SUPPORTED_EXTENSIONS:
-                message = (
-                    "Image format not supported"
-                    if candidate.suffix.lower() in {".png", ".jpg", ".jpeg"}
-                    else "Unsupported file"
-                )
-                print(f"{message}: {candidate.name}")
+                print(f"Unsupported file: {candidate.name}")
                 counts["unsupported"] += 1
                 continue
 
@@ -169,7 +172,9 @@ def import_folder(
                     if stored_path is not None:
                         stored_path.unlink(missing_ok=True)
 
-                print(f"Failed to process {candidate.name}: {error}")
+                message = f"{candidate.name}: {error}"
+                print(f"Failed to process {message}")
+                errors.append(message)
                 counts["failed"] += 1
 
             except Exception as error:  # noqa: BLE001
@@ -190,7 +195,9 @@ def import_folder(
                 elif stored_path is not None:
                     stored_path.unlink(missing_ok=True)
 
-                print(f"Failed to import {candidate.name}: {error}")
+                message = f"{candidate.name}: {error}"
+                print(f"Failed to import {message}")
+                errors.append(message)
                 counts["failed"] += 1
 
     finally:
@@ -204,4 +211,4 @@ def import_folder(
     for label, count in counts.items():
         print(f"{label.capitalize()}: {count}")
 
-    return counts
+    return {**counts, "errors": errors}

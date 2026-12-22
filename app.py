@@ -204,7 +204,7 @@ else:
 
     uploaded_file = st.file_uploader(
         "Choose a document",
-        type=["txt", "md", "csv", "pdf"],
+        type=["txt", "md", "csv", "pdf", "png", "jpg", "jpeg"],
     )
 
     if st.button("Upload Document"):
@@ -228,15 +228,23 @@ else:
                 if response.status_code == 200:
                     st.success("Document uploaded successfully.")
                     st.rerun()
+
                 elif response.status_code == 409:
                     st.warning("This document has already been uploaded.")
+
                 else:
-                    st.error(
-                        response.json().get(
-                            "detail",
-                            "Document upload failed.",
-                        )
+                    error_detail = response.json().get(
+                        "detail",
+                        "Document upload failed.",
                     )
+
+                    if isinstance(error_detail, dict):
+                        st.error(error_detail.get("message", "Document processing failed."))
+
+                        for error_message in error_detail.get("errors", []):
+                            st.warning(error_message)
+                    else:
+                        st.error(error_detail)
 
             except requests.RequestException:
                 st.error("Unable to connect to the API.")

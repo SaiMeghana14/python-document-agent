@@ -4,14 +4,14 @@ A Python-based document management application that allows users to upload, stor
 
 The application uses **FastAPI** for backend APIs, **PostgreSQL** for persistent data storage, **SQLAlchemy** for database operations, **Alembic** for database migrations and **Streamlit** for the user interface.
 
-It supports TXT, Markdown, CSV and PDF documents, with SHA-256 duplicate detection, JWT authentication, page-by-page PDF text extraction, OCR for scanned PDF pages, document processing statuses and retry functionality.
+It supports TXT, Markdown, CSV, PDF and image files (PNG, JPG and JPEG), with SHA-256 duplicate detection, JWT authentication, page-by-page PDF text extraction, OCR for scanned PDF pages and standalone images, document processing statuses and retry functionality.
 
 ---
 
 ## 1. Features
 
 ### Document Management
-- Import and upload TXT, MD, CSV and PDF files.
+- Import and upload TXT, MD, CSV, PDF, PNG, JPG and JPEG files.
 - Store uploaded files in managed storage.
 - Generate SHA-256 hashes to identify duplicate content.
 - Prevent duplicate document uploads.
@@ -38,6 +38,19 @@ It supports TXT, Markdown, CSV and PDF documents, with SHA-256 duplicate detecti
 - Record whether OCR was used for each page.
 - Treat TXT and Markdown files as one logical page for extracted-text storage.
 
+### Image OCR
+- Support standalone PNG, JPG and JPEG image uploads.
+- Extract printed text from images using Tesseract OCR.
+- Convert images to grayscale before OCR.
+- Resize images to improve text visibility.
+- Apply noise removal using median blur.
+- Apply Otsu's thresholding to improve text and background separation.
+- Use OCR confidence scores to validate detected words.
+- Reject the entire OCR result when a detected word has a confidence score below the configured threshold of 60.
+- Return a processing error when no acceptable text is detected.
+- Store successfully extracted image text as one logical page.
+- Record OCR usage as true for image extraction.
+
 ### Database Storage
 - Store document metadata in PostgreSQL.
 - Store extracted page text in a separate database table.
@@ -55,15 +68,18 @@ It supports TXT, Markdown, CSV and PDF documents, with SHA-256 duplicate detecti
 - Retain failed document records where possible.
 - Allow users to retry failed document processing.
 - Validate document ownership before retrying.
+- Collect processing error messages and return meaningful error responses.
+- Handle OCR failures and unexpected processing errors.
 
 ### Streamlit User Interface
 - Login and logout.
-- Upload documents.
+- Upload supported documents and images.
 - View uploaded documents.
 - Display document metadata and processing status.
 - Preview extracted document content.
 - View extracted text page by page.
 - Display the extraction method (direct text extraction or OCR).
+- Display upload and processing errors.
 - Delete documents.
 - Retry failed document processing.
 
@@ -163,10 +179,11 @@ python-document-agent/
 | pypdf | PDF text extraction |
 | PyMuPDF | Rendering PDF pages for OCR |
 | pytesseract | OCR integration |
-| Tesseract OCR | Text recognition from scanned pages |
-| Pillow | Image processing |
+| Tesseract OCR | Text recognition from scanned pages and images |
+| Pillow | Image handling and conversion |
+| OpenCV | Image preprocessing |
+| NumPy | Image and array operations |
 | pandas | CSV processing and data analysis |
-| NumPy | Array operations |
 | python-dotenv | Environment variable management |
 | pytest | Automated testing |
 | Ruff | Code-quality and lint checks |
@@ -396,7 +413,7 @@ The FastAPI backend provides the following endpoints.
 | 403 | Access forbidden |
 | 404 | Document or resource not found |
 | 409 | Duplicate document or conflicting operation |
-| 422 | Request validation failed |
+| 422 | Request validation or document processing failed |
 | 500 | Internal processing or server error |
 
 All protected document endpoints enforce user authentication and ownership checks.
@@ -408,7 +425,7 @@ All protected document endpoints enforce user authentication and ownership check
 The document processing workflow follows these steps:
 
 1. A registered user logs in.
-2. The user uploads a supported document.
+2. The user uploads a supported document or image.
 3. The application validates the filename and file extension.
 4. The file is copied into managed storage.
 5. A SHA-256 hash is generated to identify duplicate content.
@@ -420,7 +437,8 @@ The document processing workflow follows these steps:
 11. The page count is updated.
 12. The document status changes to completed.
 13. If processing fails, the document is marked as failed where a document record exists.
-14. Failed documents can be retried through the API or Streamlit interface.
+14. Processing errors are collected and returned to the application.
+15. Failed documents can be retried through the API or Streamlit interface.
 
 The processing and retry workflow is executed through the application. It does not currently require a separate Celery or Redis worker service.
 
@@ -442,6 +460,7 @@ The application supports different document-reading methods depending on the fil
 - Reads CSV rows using Python's CSV reader.
 - Validates the header and row structure.
 - Provides a text preview of the CSV contents.
+- Stores extracted CSV content as one logical page.
 
 ### Regular PDFs
 
@@ -458,7 +477,7 @@ Scanned PDFs contain page images instead of selectable text.
 The application uses:
 
 1. PyMuPDF to render PDF pages as images.
-2. Pillow to process the rendered images.
+2. Pillow to handle the rendered images.
 3. Tesseract OCR through pytesseract to recognize text.
 
 The extracted text is saved in PostgreSQL, and the OCR usage flag is set to true.
@@ -472,6 +491,109 @@ The application checks each page individually:
 - Uses direct text extraction when available.
 - Uses OCR when direct text extraction returns no text.
 - Stores the extraction method separately for each page.
+
+### Standalone Image Files
+
+The application supports PNG, JPG and JPEG image uploads.
+
+The image reader uses OpenCV and Tesseract to extract printed text.
+
+The image processing workflow is:
+
+1. Open the uploaded image using OpenCV.
+2. Convert the image from BGR colour format to grayscale.
+3. Resize the grayscale image by a factor of two in both width and height.
+4. Use cubic interpolation (`cv2.INTER_CUBIC`) during resizing.
+5. Apply median blur to reduce image noise.
+6. Apply Otsu's thresholding to separate text from the background.
+7. Convert the processed image into a Pillow image.
+8. Send the image to Tesseract using `pytesseract.image_to_data()`.
+9. Retrieve detected words and their confidence scores.
+10. Validate the OCR result before accepting it.
+
+### Image Preprocessing
+
+The application performs several preprocessing operations to improve OCR input quality.
+
+**Grayscale conversion**
+
+The image is converted into grayscale using:
+
+```python
+gray_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+```
+
+This removes unnecessary colour information and represents the image using shades of grey. It simplifies the image for text recognition.
+
+**Image resizing**
+
+The grayscale image is enlarged using:
+
+```python
+gray_image = cv2.resize(
+    gray_image,
+    None,
+    fx=2,
+    fy=2,
+    interpolation=cv2.INTER_CUBIC,
+)
+```
+
+The width and height are doubled. Cubic interpolation calculates additional pixel values during resizing. This can help improve the visibility of smaller characters.
+
+**Noise removal**
+
+Median blur is applied using:
+
+```python
+denoised_image = cv2.medianBlur(gray_image, 3)
+```
+
+This helps reduce small unwanted variations and noise while retaining character edges.
+
+**Thresholding**
+
+Otsu's thresholding is applied using:
+
+```python
+processed_image = cv2.threshold(
+    denoised_image,
+    0,
+    255,
+    cv2.THRESH_BINARY + cv2.THRESH_OTSU,
+)[1]
+```
+
+This converts the grayscale image into a binary black-and-white image. Otsu's method automatically selects a threshold based on the image's intensity distribution.
+
+### OCR Confidence Checking
+
+The application uses Tesseract's `image_to_data()` function to obtain detected words and their confidence scores.
+
+The current confidence threshold is 60.
+
+- Words with confidence scores below 60 cause the entire OCR result to be rejected.
+- If all detected non-empty words meet the threshold, the detected text is accepted.
+- If no acceptable text is detected, the image reader returns an empty result.
+- The existing no-extractable-text handling then marks the document as failed.
+
+This approach prevents the application from silently discarding low-confidence words and accepting only the remaining partial text.
+
+**Important limitation:** OCR confidence is not a guarantee of correctness or completeness. Tesseract may miss words entirely or assign high confidence to incorrectly recognised characters. The confidence check therefore reduces some unreliable results but cannot guarantee that every word in the original image has been extracted correctly.
+
+The current image OCR implementation is intended primarily for printed text. Handwriting recognition is not specifically implemented, and handwritten text may be rejected or incorrectly recognised.
+
+### OCR Error Handling
+
+The application handles different OCR-related errors.
+
+- Tesseract executable not found.
+- Tesseract processing errors.
+- Images that cannot be opened.
+- Images with no acceptable detected text.
+- PDF pages with no extractable text after OCR.
+
+The importer collects processing error messages. The API returns a document processing error response, and the Streamlit interface displays the error information to the user.
 
 ### Table Extraction
 
@@ -632,6 +754,11 @@ python -m pytest tests/test_api.py -v
 - Direct PDF text extraction.
 - OCR for scanned PDF pages.
 - Mixed PDF extraction.
+- Standalone image reading.
+- Image preprocessing.
+- Image OCR and confidence checking.
+- Invalid image handling.
+- OCR processing errors.
 - Document importing and duplicate detection.
 - Database operations.
 - Page-level text storage.
@@ -650,9 +777,10 @@ Run the full test suite and Ruff checks after making changes to verify that exis
 
 ## 14. Known Limitations
 
-- Image files such as PNG, JPG and JPEG are not supported as standalone document uploads.
-- OCR is implemented for scanned PDF pages, not standalone image uploads.
-- OCR accuracy depends on scan quality, resolution, text clarity and document layout.
+- OCR accuracy depends on image quality, resolution, text clarity, font style and document layout.
+- Image confidence checking cannot guarantee that all original words have been detected or correctly recognised.
+- Handwriting recognition is not specifically implemented.
+- Low-confidence OCR results are rejected, which can also reject some genuine printed text.
 - Complex table layouts may not retain their original row and column structure.
 - Dedicated structured table extraction into CSV or Excel is not implemented.
 - Document processing currently runs through the application workflow rather than a separate background worker system.
@@ -698,6 +826,8 @@ Sample documents can include:
 - Scanned PDFs.
 - Mixed PDFs.
 
+Standalone PNG, JPG and JPEG images can also be uploaded through the Streamlit interface or FastAPI Swagger UI for image OCR testing.
+
 These files help test document importing, extraction, OCR and error handling.
 
 Additional test documents can be uploaded through the Streamlit interface or FastAPI Swagger UI.
@@ -715,6 +845,7 @@ It records:
 - Python concepts and practice exercises.
 - Database integration and migration practice.
 - PDF extraction and OCR implementation.
+- Image preprocessing and OCR.
 - Authentication and ownership.
 - Processing statuses and retry functionality.
 - Testing and debugging.
@@ -724,13 +855,16 @@ It records:
 
 ## 18. Project Outcome
 
-The Python Document Agent brings together Python programming, file handling, database management, backend API development, authentication, PDF text extraction, OCR, document processing and frontend integration.
+The Python Document Agent brings together Python programming, file handling, database management, backend API development, authentication, PDF text extraction, image OCR, document processing and frontend integration.
 
 The completed application supports:
 
 - Secure document management through user authentication.
 - Persistent storage using PostgreSQL.
 - PDF text extraction and OCR.
+- Standalone image OCR for PNG, JPG and JPEG files.
+- Image preprocessing to improve OCR input quality.
+- OCR confidence checking and processing error handling.
 - Page-level extracted-text storage.
 - Document processing statuses and retry functionality.
 - A Streamlit frontend integrated with FastAPI.
