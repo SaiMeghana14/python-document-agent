@@ -4,16 +4,20 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from document_agent.catalogue import CATALOGUE_PATH, load_catalogue, save_document
+from document_agent.chunking import chunk_document
 from document_agent.db_catalogue import (
+    delete_document_chunks,
     delete_document_pages,
     get_engine,
     load_documents,
+    save_document_chunks,
     save_document_pages,
     save_document_to_db,
     update_document_page_count,
     update_document_status,
 )
 from document_agent.db_models import DocumentRecord
+from document_agent.gemini_service import generate_embedding
 from document_agent.models import create_document
 from document_agent.readers import NoExtractableTextError, read_document
 from document_agent.storage import STORAGE_DIR, calculate_hash, copy_to_storage
@@ -137,6 +141,24 @@ def import_folder(
                             read_result.page_ocr_used or [],
                             session,
                         )
+
+                    if read_result.page_texts is not None:
+                        chunks = chunk_document(read_result.page_texts)
+
+                        embeddings = [
+                            generate_embedding(chunk.text)
+                            for chunk in chunks
+                        ]
+
+                        delete_document_chunks(document.id, session)
+
+                        if chunks:
+                            save_document_chunks(
+                                document.id,
+                                chunks,
+                                embeddings,
+                                session,
+                            )
 
                     update_document_page_count(
                         document.id,

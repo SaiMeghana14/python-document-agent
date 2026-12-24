@@ -2,9 +2,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from document_agent import importer
+from document_agent import api, importer
 from document_agent.api import get_session
-from document_agent.db_models import DocumentRecord
+from document_agent.db_models import DocumentChunkRecord, DocumentRecord
+from document_agent.readers import ReadResult
 
 
 def test_user_can_retry_failed_document(api_client, monkeypatch):
@@ -26,9 +27,7 @@ def test_user_can_retry_failed_document(api_client, monkeypatch):
 
     assert upload_response.status_code == 500
 
-    # Find the failed document in the user's document list.
     documents_response = api_client.get("/documents")
-
     assert documents_response.status_code == 200
 
     failed_document = next(
@@ -40,6 +39,27 @@ def test_user_can_retry_failed_document(api_client, monkeypatch):
     document_id = failed_document["id"]
     assert failed_document["status"] == "failed"
 
+    # Prepare successful processing for the retry.
+    monkeypatch.setattr(
+        api,
+        "read_document",
+        lambda path: ReadResult(
+            text="First page text. Second page text.",
+            page_count=2,
+            page_texts=[
+                "First page text.",
+                "Second page text.",
+            ],
+            page_ocr_used=[False, False],
+        ),
+    )
+
+    monkeypatch.setattr(
+        api,
+        "generate_embedding",
+        lambda text: [0.1] * 768,
+    )
+
     # Retry processing.
     retry_response = api_client.post(
         f"/documents/{document_id}/retry"
@@ -47,6 +67,27 @@ def test_user_can_retry_failed_document(api_client, monkeypatch):
 
     assert retry_response.status_code == 200
     assert retry_response.json()["status"] == "completed"
+
+    # Verify that chunks and embeddings were saved.
+    session_generator = get_session()
+    session = next(session_generator)
+
+    try:
+        chunks = session.scalars(
+            select(DocumentChunkRecord)
+            .where(DocumentChunkRecord.document_id == document_id)
+            .order_by(DocumentChunkRecord.chunk_index)
+        ).all()
+
+        assert len(chunks) == 2
+        assert [chunk.page_number for chunk in chunks] == [1, 2]
+
+        for chunk in chunks:
+            assert chunk.content.strip()
+            assert len(chunk.embedding) == 768
+
+    finally:
+        session_generator.close()
 
 def test_upload_document(api_client):
     response = api_client.post(

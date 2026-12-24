@@ -5,7 +5,12 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from document_agent.db_models import DocumentPageRecord, DocumentRecord
+from document_agent.chunking import DocumentChunk
+from document_agent.db_models import (
+    DocumentChunkRecord,
+    DocumentPageRecord,
+    DocumentRecord,
+)
 from document_agent.models import Document
 
 load_dotenv()
@@ -151,6 +156,46 @@ def update_document_page_count(
     document.page_count = page_count
 
     try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+def delete_document_chunks(
+    document_id: str,
+    session: Session,
+) -> None:
+    """Delete existing chunks belonging to a document."""
+    try:
+        session.query(DocumentChunkRecord).filter(
+            DocumentChunkRecord.document_id == document_id
+        ).delete()
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+def save_document_chunks(
+    document_id: str,
+    chunks: list[DocumentChunk],
+    embeddings: list[list[float]],
+    session: Session,
+) -> None:
+    """Save document chunks and their Gemini embeddings."""
+    if len(chunks) != len(embeddings):
+        raise ValueError("Each document chunk must have one embedding")
+
+    try:
+        for chunk, embedding in zip(chunks, embeddings, strict=True):
+            record = DocumentChunkRecord(
+                document_id=document_id,
+                chunk_index=chunk.chunk_index,
+                page_number=chunk.page_number,
+                content=chunk.text,
+                embedding=embedding,
+            )
+            session.add(record)
+
         session.commit()
     except Exception:
         session.rollback()

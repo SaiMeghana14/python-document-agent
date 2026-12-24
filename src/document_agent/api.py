@@ -1,3 +1,7 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -11,20 +15,27 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from document_agent.chunking import chunk_document
 from document_agent.db_catalogue import (
+    delete_document_chunks,
     delete_document_pages,
     get_engine,
+    load_document_pages,
+    save_document_chunks,
     save_document_pages,
     update_document_page_count,
     update_document_status,
 )
 from document_agent.db_models import (
+    DocumentChunkRecord,
     DocumentPageRecord,
     DocumentRecord,
     UserRecord,
 )
+from document_agent.gemini_service import generate_embedding
 from document_agent.importer import SUPPORTED_EXTENSIONS, import_folder
 from document_agent.readers import read_document
+from document_agent.retrieval import answer_question
 from document_agent.security import (
     ALGORITHM,
     SECRET_KEY,
@@ -65,6 +76,9 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+
+class QuestionRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
 
 class UserResponse(BaseModel):
     id: str
@@ -258,7 +272,6 @@ def retry_document(
 
     try:
         update_document_status(document.id, "processing", session)
-
         result = read_document(stored_path)
 
         if result.page_texts is not None:
@@ -269,6 +282,21 @@ def retry_document(
                 result.page_ocr_used or [],
                 session,
             )
+
+            chunks = chunk_document(result.page_texts)
+            embeddings = [
+                generate_embedding(chunk.text)
+                for chunk in chunks
+            ]
+            delete_document_chunks(document.id, session)
+
+            if chunks:
+                save_document_chunks(
+                    document.id,
+                    chunks,
+                    embeddings,
+                    session,
+                )
 
         update_document_page_count(
             document.id,
@@ -449,6 +477,107 @@ def register_user(
         "email": new_user.email,
         "message": "User registered successfully",
     }
+
+@app.post("/documents/reindex")
+def reindex_documents(
+    session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
+):
+    documents = session.scalars(
+        select(DocumentRecord).where(
+            DocumentRecord.user_id == current_user.id,
+            DocumentRecord.status == "completed",
+        )
+    ).all()
+
+    processed = 0
+    skipped = 0
+    failed = []
+
+    for document in documents:
+        try:
+            existing_chunks = session.scalar(
+                select(DocumentChunkRecord.id)
+                .where(
+                    DocumentChunkRecord.document_id == document.id
+                )
+                .limit(1)
+            )
+
+            if existing_chunks is not None:
+                skipped += 1
+                continue
+
+            pages = load_document_pages(document.id, session)
+
+            if not pages or not any(
+                page.extracted_text.strip() for page in pages
+            ):
+                skipped += 1
+                continue
+
+            page_texts = [
+                page.extracted_text
+                for page in pages
+            ]
+
+            chunks = chunk_document(page_texts)
+
+            if not chunks:
+                skipped += 1
+                continue
+
+            embeddings = [
+                generate_embedding(chunk.text)
+                for chunk in chunks
+            ]
+
+            save_document_chunks(
+                document.id,
+                chunks,
+                embeddings,
+                session,
+            )
+
+            processed += 1
+
+        except Exception:  # noqa: BLE001
+            session.rollback()
+            failed.append(document.original_name)
+            
+    return {
+        "message": "Document reindexing completed",
+        "processed": processed,
+        "skipped": skipped,
+        "failed": failed,
+    }
+
+@app.post("/documents/ask")
+def ask_documents(
+    request: QuestionRequest,
+    session: Session = Depends(get_session),
+    current_user: UserRecord = Depends(get_current_user),
+):
+    if not request.question.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Question cannot be empty",
+        )
+
+    try:
+        result = answer_question(
+            question=request.question,
+            user_id=current_user.id,
+            session=session,
+        )
+        return result
+
+    except Exception as error:
+        logger.exception("Failed to generate an answer")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not generate an answer from the uploaded documents.",
+        ) from error
 
 @app.post("/login")
 def login_user(

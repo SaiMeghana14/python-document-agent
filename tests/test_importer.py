@@ -5,7 +5,11 @@ from reportlab.pdfgen import canvas
 
 from document_agent.catalogue import load_catalogue
 from document_agent.db_catalogue import load_document_pages
-from document_agent.db_models import DocumentPageRecord, DocumentRecord
+from document_agent.db_models import (
+    DocumentChunkRecord,
+    DocumentPageRecord,
+    DocumentRecord,
+)
 from document_agent.importer import import_folder
 
 
@@ -128,7 +132,16 @@ def test_text_document_is_marked_completed(
     input_folder: Path,
     tmp_path: Path,
     db_session,
+    monkeypatch,
 ):
+    from document_agent import importer
+
+    monkeypatch.setattr(
+        importer,
+        "generate_embedding",
+        lambda text: [0.1] * 768,
+    )
+
     (input_folder / "status.txt").write_text(
         "Test processing status",
         encoding="utf-8",
@@ -155,12 +168,32 @@ def test_text_document_is_marked_completed(
     assert pages[0].extracted_text == "Test processing status"
     assert pages[0].ocr_used is False
 
+    chunks = (
+        db_session.query(DocumentChunkRecord)
+        .filter_by(document_id=document.id)
+        .all()
+    )
+
+    assert len(chunks) == 1
+    assert chunks[0].chunk_index == 0
+    assert chunks[0].page_number == 1
+    assert chunks[0].content == "Test processing status"
+    assert len(chunks[0].embedding) == 768
 
 def test_pdf_pages_are_saved_in_database(
     input_folder: Path,
     tmp_path: Path,
     db_session,
+    monkeypatch,
 ):
+    from document_agent import importer
+
+    monkeypatch.setattr(
+        importer,
+        "generate_embedding",
+        lambda text: [0.1] * 768,
+    )
+
     pdf_path = input_folder / "sample.pdf"
 
     pdf = canvas.Canvas(str(pdf_path))
@@ -197,6 +230,18 @@ def test_pdf_pages_are_saved_in_database(
     assert "Second PDF page" in pages[1].extracted_text
     assert pages[1].ocr_used is False
 
+    chunks = (
+        db_session.query(DocumentChunkRecord)
+        .filter_by(document_id=document.id)
+        .all()
+    )
+
+    assert len(chunks) >= 2
+    assert {chunk.page_number for chunk in chunks} == {1, 2}
+
+    for chunk in chunks:
+        assert chunk.content.strip()
+        assert len(chunk.embedding) == 768
 
 def test_failed_document_is_retained_for_retry(
     input_folder: Path,
@@ -235,6 +280,12 @@ def test_pdf_ocr_flags_are_saved_correctly(
 ):
     from document_agent import importer
     from document_agent.readers import ReadResult
+
+    monkeypatch.setattr(
+        importer,
+        "generate_embedding",
+        lambda text: [0.1] * 768,
+    )
 
     pdf_path = input_folder / "mixed.pdf"
     pdf_path.write_bytes(b"sample PDF")

@@ -1,0 +1,1 @@
+Retrieval Augmented Generation combines document retrieval with language models. Gemini can answer questions using relevant document chunks. The purpose of this test is to verify document chunk storage.
