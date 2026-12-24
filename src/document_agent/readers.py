@@ -144,7 +144,7 @@ def run_tesseract_with_confidence(
         words.append(word)
 
     if not words:
-        return ""\\
+        return ""
 
     return " ".join(words)
    
